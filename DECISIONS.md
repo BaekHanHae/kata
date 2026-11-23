@@ -53,3 +53,20 @@ npx wrangler@4 pages dev dist --local-protocol https --ip 127.0.0.1 --port 8788 
 ```
 
 브라우저는 `https://localhost:8788`로 연다. `wrangler.local.jsonc`의 D1 ID는 로컬 전용이며 Pages 개발 서버는 CLI 옵션으로 같은 ID를 사용한다. 운영 설정에는 실제 D1 ID를 `ACCOUNTS_DB`에 연결하고 `BETTER_AUTH_URL`에 운영 HTTPS 주소를 지정한다.
+
+## SHEET-ACCOUNT-2
+
+- 셀 등록부는 세션으로 확인한 사용자 ID에 셀 하나만 연결한다. 운영은 계정별 D1을 Cloudflare API로 생성하고 초기화한다. 생성 재시도에는 사용자 ID에서 파생한 고정 DB 이름을 사용한다. 운영에는 배포 시 `CF_ACCOUNT_ID`와 해당 Cloudflare 계정에 D1 쓰기 권한을 가진 `CF_API_TOKEN`을 설정한다.
+- 로컬에서는 `LOCAL_CELLS_DB` 바인딩 하나에 계정별 접두사로 격리한 다섯 표를 만든다. 운영 셀은 접두사 없이 다섯 표를 쓰고, 두 방식 모두 같은 쿼리를 사용한다. 타입 정의 네 개를 시드하며 색인 값과 이벤트는 후속 단계에서 채운다.
+- 이관을 확인하면 게스트 문서를 로그인 계정의 IndexedDB 캐시로 복사하고 참조 대상부터 올린다. 게스트 원본을 남겨 로그아웃 후에도 기존 로컬 흐름을 쓸 수 있다. 계정 캐시는 사용자별이며 이미 셀이 있는 계정의 일반 동기화는 해당 계정의 캐시를 사용한다.
+- 서버는 문서와 관계를 같은 D1 배치로 저장한다. 같은 ID의 내용이 다르면 셀의 버전을 유지하고, 클라이언트는 충돌 건수를 알리면서 그 버전으로 캐시를 갱신한다. 로컬에서 생성하는 고정 프로젝트 시드는 이관과 동기화에서 제외한다.
+
+기존 로컬 실행 절차의 마이그레이션을 다시 적용하고, Pages 개발 명령에 다음 로컬 D1 바인딩을 추가한다.
+
+```sh
+npx wrangler@4 pages dev dist --local-protocol https --ip 127.0.0.1 --port 8788 \
+  --compatibility-date 2026-11-23 --compatibility-flags nodejs_compat \
+  --binding BETTER_AUTH_URL=https://localhost:8788 \
+  --d1 ACCOUNTS_DB=00000000-0000-4000-8000-000000000001 \
+  --d1 LOCAL_CELLS_DB=00000000-0000-4000-8000-000000000002
+```

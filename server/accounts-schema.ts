@@ -54,3 +54,9 @@ export const rateLimit = sqliteTable('rate_limit', {
   count: integer('count').notNull(),
   lastRequest: integer('last_request').notNull(),
 })
+
+export const cells = sqliteTable('cells', {
+  userId: text('user_id').primaryKey().references(() => user.id, { onDelete: 'cascade' }),
+  cellDbId: text('cell_db_id').notNull().unique(),
+  createdAt: timestamp('created_at').notNull(),
+})

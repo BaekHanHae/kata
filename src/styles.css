@@ -78,6 +78,18 @@ svg{width:20px;height:20px;stroke-width:1.8}
 .session-list { display: grid; gap: 8px; padding: 0; list-style: none; }
 .session-list li { display: grid; gap: 4px; padding: 10px; border: 1px solid var(--border); border-radius: 8px; }
 .session-list button { justify-self: start; }
+.cell-sync {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 8px clamp(14px, 3vw, 30px);
+  border-bottom: 1px solid var(--border);
+}
+.cell-sync h2 { margin: 0; font-size: 1rem; font-weight: 600; }
+.cell-sync p { margin: 2px 0 0; color: var(--muted-foreground); }
+.cell-sync p:empty { margin: 0; }
 
 
 /* Shell */
@@ -97,6 +109,7 @@ svg{width:20px;height:20px;stroke-width:1.8}
 .guide-link:hover{background:var(--accent);color:var(--accent-foreground)}
 .guide-link svg{width:16px;height:16px}
 .chat-main{display:grid;min-width:0;height:100dvh;grid-template-rows:auto minmax(0,1fr) auto;background:var(--background)}
+.chat-main:has(> .cell-sync){grid-template-rows:auto auto minmax(0,1fr) auto}
 .app-header{display:flex;min-height:66px;align-items:center;justify-content:space-between;border-bottom:1px solid var(--border);padding:8px 22px;background:color-mix(in oklab,var(--background) 92%,transparent)}
 .app-header>div{display:flex;align-items:center;gap:12px}.app-header p{margin:0;font-weight:600}
 .app-header span{display:block;color:var(--muted-foreground);font-family:var(--font-mono);font-size:9px;letter-spacing:.12em}

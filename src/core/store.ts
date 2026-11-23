@@ -31,9 +31,9 @@ export function matchEstimate(records: DocumentRecord[], hint?: string) {
   return matches.length === 1 ? matches[0] : undefined
 }
 
-function openDatabase(): Promise<IDBDatabase> {
+function openDatabase(accountId?: string): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(dbName, 1)
+    const request = indexedDB.open(accountId ? `${dbName}-account-${accountId}` : dbName, 1)
     request.onupgradeneeded = () => request.result.createObjectStore(storeName, { keyPath: 'id' })
     request.onerror = () => reject(request.error)
     request.onsuccess = () => resolve(request.result)
@@ -43,8 +43,9 @@ function openDatabase(): Promise<IDBDatabase> {
 async function transaction<T>(
   mode: IDBTransactionMode,
   run: (store: IDBObjectStore) => IDBRequest<T>,
+  accountId?: string,
 ): Promise<T> {
-  const database = await openDatabase()
+  const database = await openDatabase(accountId)
   try {
     return await new Promise((resolve, reject) => {
       const tx = database.transaction(storeName, mode)
@@ -57,7 +58,7 @@ async function transaction<T>(
   }
 }
 
-export async function saveDocument(kind: DraftType, candidates: Candidates): Promise<DocumentRecord> {
+export async function saveDocument(kind: DraftType, candidates: Candidates, accountId?: string): Promise<DocumentRecord> {
   const schema = draftSchemas[kind]
   if (validate(schema.fields, candidates).length) throw new Error('Invalid document')
   const fields = Object.fromEntries(schema.fields.filter(({ name }) => name in candidates)
@@ -78,15 +79,15 @@ export async function saveDocument(kind: DraftType, candidates: Candidates): Pro
         if (estimate?.type === estimateSchema.type_name) store.add(record)
       }
       return lookup
-    })
+    }, accountId)
     if (target?.type !== estimateSchema.type_name) throw new MissingEstimateError()
   } else {
-    await transaction('readwrite', store => store.add(record))
+    await transaction('readwrite', store => store.add(record), accountId)
   }
   return record
 }
 
-export async function seedProjectOverview() {
+export async function seedProjectOverview(accountId?: string) {
   const { type, ...fields } = projectSeed
   if (type !== projectSchema.type_name || validate(projectSchema.fields, fields).length) return false
   const id = 'project-kata'
@@ -99,11 +100,29 @@ export async function seedProjectOverview() {
       store.add(record)
     }
     return existing
-  })
+  }, accountId)
   return true
 }
 
-export async function listDocuments(): Promise<DocumentRecord[]> {
-  const records: DocumentRecord[] = await transaction('readonly', store => store.getAll())
+export async function listDocuments(accountId?: string): Promise<DocumentRecord[]> {
+  const records: DocumentRecord[] = await transaction('readonly', store => store.getAll(), accountId)
   return records.sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+}
+
+export async function cacheDocuments(accountId: string, records: DocumentRecord[], replace = false) {
+  const changed: DocumentRecord[] = []
+  await transaction('readwrite', store => {
+    const keys = store.getAllKeys()
+    keys.onsuccess = () => {
+      const existing = new Set(keys.result)
+      for (const record of records) {
+        if (replace || !existing.has(record.id)) {
+          store.put(record)
+          changed.push(record)
+        }
+      }
+    }
+    return keys
+  }, accountId)
+  return changed
 }

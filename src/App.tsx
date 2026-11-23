@@ -1,13 +1,15 @@
 import { ArrowUp, BookOpen, Braces, Calculator, ClipboardList, FileCheck, FileText, Link, Menu, Mic, Plus, Receipt, Search, Settings, Stamp, X } from 'lucide-react'
-import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react'
+import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { AccountSettings, AuthForm, accountLabels } from './components/account'
+import { CellSyncCard, cellLabels } from './components/cell-sync'
 import { authClient, type AuthSession } from './lib/auth-client'
 import { StoredDocumentCard, WorkOrderQuestions, workOrderLabels } from './components/work-order'
 import { firstExample, guideLabels, guideStateKey, secondExample, WorkOrderGuide, type Guide } from './components/work-order-guide'
 import { ruleBasedCodec } from './core/codec'
 import { extractEstimate } from './core/estimate-codec'
 import { extractInvoice } from './core/invoice-codec'
+import { useCellSync } from './core/cell-sync'
 import { estimateReference, listDocuments, matchEstimate, MissingEstimateError, saveDocument, seedProjectOverview, type DocumentRecord } from './core/store'
 import { draftSchemas, estimateSchema, invoiceSchema, projectSchema, validate, workOrderSchema, type Candidates, type DraftType } from './core/validator'
 
@@ -235,6 +237,7 @@ function SettingsDialog({ dialogRef, locale, theme, onLocale, onTheme, t, accoun
 }
 
 function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSignedIn: () => void }) {
+  const accountId = session?.user.id
   const [locale, setLocale] = useState<Locale>(() => (localStorage.getItem('kata-locale') as Locale) || 'en')
   const [theme, setTheme] = useState<Theme>(() => (localStorage.getItem('kata-theme') as Theme) || 'light dark')
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -254,15 +257,27 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
   const endRef = useRef<HTMLDivElement>(null)
   const t = copy[locale]
   const workCopy = workOrderLabels[locale]
+  const applySyncedDocuments = useCallback((records: DocumentRecord[]) => {
+    if (!records.length) return
+    const updates = new Map(records.map(record => [record.id, record]))
+    setRecent(current => [...records, ...current.filter(record => !updates.has(record.id))]
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt)))
+    setMessages(current => current.map(message => {
+      if (message.kind !== 'saved-document') return message
+      const record = updates.get(message.record.id)
+      return record ? { ...message, record } : message
+    }))
+  }, [])
+  const cellSync = useCellSync(accountId, applySyncedDocuments)
   const openSettings = () => {
     settingsRef.current?.showModal()
     setSettingsOpen(true)
   }
   useEffect(() => {
     let active = true
-    seedProjectOverview().then(valid => {
+    seedProjectOverview(accountId).then(valid => {
       if (active) setSeedInvalid(!valid)
-      return listDocuments()
+      return listDocuments(accountId)
     }).then(records => {
       if (!active) return
       if (!localStorage.getItem(guideStateKey) && !records.some(record => record.type === workOrderSchema.type_name)) {
@@ -275,7 +290,7 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
       })
     }, () => { if (active) setReadFailed(true) })
     return () => { active = false }
-  }, [])
+  }, [accountId])
   useEffect(() => { document.documentElement.lang = locale; localStorage.setItem('kata-locale', locale) }, [locale])
   useEffect(() => {
     const meta = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]')
@@ -325,10 +340,11 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
     if (pendingSaves.current.has(id) || validate(draftSchemas[kind].fields, fields).length) return
     pendingSaves.current.add(id)
     try {
-      const record = await saveDocument(kind, fields)
+      const record = await saveDocument(kind, fields, accountId)
       setRecent(items => [record, ...items.filter(item => item.id !== record.id)])
       setReadFailed(false)
       setMessages(items => items.map(item => item.id === id ? { id, kind: 'saved-document', record } : item))
+      cellSync.sync()
       setGuide(current => {
         if (current?.step === 1 && current.submission === id) return { step: 2, recordId: record.id, sawData: false }
         if (current?.step === 3 && current.submission === id) return { step: 4 }
@@ -385,7 +401,8 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
     if (guide?.step === 4) localStorage.setItem(guideStateKey, 'completed')
   }, [guide?.step])
   const recentProps = {
-    recent, onOpen: openDocument, localNotice: readFailed ? workCopy.readError : workCopy.local,
+    recent, onOpen: openDocument,
+    localNotice: readFailed ? workCopy.readError : cellSync.state.exists ? cellLabels[locale].synced : workCopy.local,
     guideTitle: guideLabels[locale].title, onGuide: startGuide,
   }
   const estimates = recent.filter(record => record.type === estimateSchema.type_name)
@@ -394,6 +411,7 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
     <dialog id="mobile-navigation" className="mobile-nav" ref={navRef} aria-label={t.menu} onClick={(event) => { if (event.target === event.currentTarget) event.currentTarget.close() }}><div><Button variant="ghost" size="icon" aria-label={t.close} className="drawer-close" onClick={() => navRef.current?.close()}><X aria-hidden="true" /></Button><SidebarContent {...recentProps} t={t} onNew={newDocument} onDocument={addDocument} onSettings={openSettings} onNavigate={() => navRef.current?.close()} /></div></dialog>
     <main className="chat-main">
       <header className="app-header"><div><Button variant="ghost" size="icon" aria-label={t.menu} aria-expanded={!collapsed} className="desktop-menu" onClick={() => setCollapsed((value) => !value)}><Menu aria-hidden="true" /></Button><Button variant="ghost" size="icon" aria-label={t.menu} aria-controls="mobile-navigation" className="mobile-menu" onClick={() => navRef.current?.showModal()}><Menu aria-hidden="true" /></Button><div><p>{t.workspace}</p><span>LOCAL CELL / 9 TYPES</span></div></div><Button variant="ghost" size="icon" aria-label={t.search}><Search aria-hidden="true" /></Button></header>
+      {accountId && <CellSyncCard sync={cellSync} locale={locale} />}
       <div className="conversation"><section className="conversation-intro"><p className="eyebrow">CONCISE · FAST · ACCURATE</p><h1>{t.greeting}</h1><div className="prompt-row"><button onClick={() => submitText(t.promptWork, 'workOrder', 'workOrder')} type="button"><ClipboardList aria-hidden="true" />{t.promptWork}</button><button onClick={() => submitText(t.promptEstimate, 'workOrder', 'estimate')} type="button"><Calculator aria-hidden="true" />{t.promptEstimate}</button><button onClick={() => submitText(t.promptInvoice, 'workOrder', 'invoice')} type="button"><Receipt aria-hidden="true" />{t.promptInvoice}</button></div></section>
         <div className="message-list">
           {seedInvalid && <p role="status">{t.seedInvalid}</p>}
@@ -446,6 +464,6 @@ export default function App() {
 
   const enter = () => setEntered(true)
   const locale = (localStorage.getItem('kata-locale') as Locale) || 'en'
-  return entered || session ? <Workspace session={session} onSignedIn={enter} />
+  return entered || session ? <Workspace key={session?.user.id ?? 'guest'} session={session} onSignedIn={enter} />
     : <AccountEntry locale={locale} pending={isPending} onEnter={enter} />
 }

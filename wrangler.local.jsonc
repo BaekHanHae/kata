@@ -9,6 +9,11 @@
       "database_name": "kata-accounts",
       "database_id": "00000000-0000-4000-8000-000000000001",
       "migrations_dir": "migrations/accounts"
+    },
+    {
+      "binding": "LOCAL_CELLS_DB",
+      "database_name": "kata-cells-local",
+      "database_id": "00000000-0000-4000-8000-000000000002"
     }
   ]
 }

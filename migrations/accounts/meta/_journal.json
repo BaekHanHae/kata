@@ -8,6 +8,13 @@
       "when": 1795444699016,
       "tag": "0000_accounts",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1795447040764,
+      "tag": "0001_cells",
+      "breakpoints": true
     }
   ]
 }

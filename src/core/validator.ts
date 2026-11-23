@@ -16,6 +16,7 @@ export const projectSchema = { ...project, fields: project.fields as Field[] }
 export const estimateSchema = { ...estimate, fields: estimate.fields as Field[] }
 export const invoiceSchema = { ...invoice, fields: invoice.fields as Field[] }
 export const draftSchemas = { workOrder: workOrderSchema, estimate: estimateSchema, invoice: invoiceSchema }
+export const documentSchemas = [...Object.values(draftSchemas), projectSchema]
 export type DraftType = keyof typeof draftSchemas
 export type EstimateItem = { 품목: string; 단가: number; 수량: number }
 type ItemIssue = { index: number; part: keyof EstimateItem | 'format' }
