@@ -1,6 +1,10 @@
-import { ArrowUp, Braces, Calculator, ClipboardList, FileCheck, FileText, Link, Menu, MessageCircleQuestion, Mic, Plus, Receipt, Search, Settings, Stamp, X } from 'lucide-react'
+import { ArrowUp, Braces, Calculator, ClipboardList, FileCheck, FileText, Link, Menu, Mic, Plus, Receipt, Search, Settings, Stamp, X } from 'lucide-react'
 import { type FormEvent, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { WorkOrderCard, WorkOrderQuestions, workOrderLabels } from './components/work-order'
+import { ruleBasedCodec } from './core/codec'
+import { listWorkOrders, saveWorkOrder, type WorkOrderRecord } from './core/store'
+import { validate, workOrderSchema, type Candidates } from './core/validator'
 
 type Locale = 'en' | 'ko' | 'ja'
 type Theme = 'light dark' | 'light' | 'dark'
@@ -8,7 +12,8 @@ type DocKind = 'workOrder' | 'estimate' | 'invoice'
 type Message =
   | { id: number; kind: 'text'; role: 'user' | 'assistant'; text: string }
   | { id: number; kind: 'document'; document: DocKind }
-  | { id: number; kind: 'ask'; selected: string[] }
+  | { id: number; kind: 'work-draft'; fields: Candidates; failed?: boolean }
+  | { id: number; kind: 'saved-work'; record: WorkOrderRecord }
 
 const copy = {
   en: {
@@ -123,8 +128,9 @@ function Login({ onEnter }: { onEnter: () => void }) {
 
 const typeItems = [['workOrder', ClipboardList], ['estimate', Calculator], ['invoice', Receipt], ['approval', Stamp]] as const
 
-function SidebarContent({ t, onNew, onDocument, onSettings, onNavigate }: {
+function SidebarContent({ t, recent, onOpen, localNotice, onNew, onDocument, onSettings, onNavigate }: {
   t: Copy; onNew: () => void; onDocument: (kind: DocKind) => void; onSettings: () => void; onNavigate?: () => void
+  recent: WorkOrderRecord[]; onOpen: (record: WorkOrderRecord) => void; localNotice: string
 }) {
   return <div className="sidebar-inner">
     <div className="sidebar-brand"><Wordmark compact /></div>
@@ -136,11 +142,16 @@ function SidebarContent({ t, onNew, onDocument, onSettings, onNavigate }: {
     <nav className="recent-nav" aria-label={t.recent}>
       <p className="nav-label">{t.recent}</p>
       <ul>
-        <li><button type="button" onClick={() => { onDocument('workOrder'); onNavigate?.() }}><span className="recent-dot ask" />로그인 화면에 실패 코드 표시</button></li>
-        <li><button type="button" onClick={() => { onDocument('estimate'); onNavigate?.() }}><span className="recent-dot pass" />카페 모모 웹사이트 개편</button></li>
-        <li><button type="button" onClick={() => { onDocument('invoice'); onNavigate?.() }}><span className="recent-dot vermillion" />INV-2026-011</button></li>
+        {recent.map(record => (
+          <li key={record.id}>
+            <button type="button" onClick={() => { onOpen(record); onNavigate?.() }}>
+              <span className="recent-dot pass" /><span>{String(record.fields.제목)}</span>
+            </button>
+          </li>
+        ))}
       </ul>
     </nav>
+    <p className="local-storage-note">{localNotice}</p>
     <button className="settings-link" type="button" onClick={() => { onSettings(); onNavigate?.() }}><Settings aria-hidden="true" />{t.settings}</button>
   </div>
 }
@@ -185,14 +196,6 @@ function DocumentCard({ kind, t }: { kind: DocKind; t: Copy }) {
   </article>
 }
 
-const askOptions = [
-  { key: 'assignee', label: '담당', value: 'opencode' }, { key: 'due', label: '기한', value: '2026-11-20' },
-  { key: 'status', label: '상태', value: '대기' }, { key: 'tasks', label: '할일', value: '로그인 화면에 실패 코드 표시' },
-]
-function AskCard({ selected, onSelect, t }: { selected: string[]; onSelect: (key: string) => void; t: Copy }) {
-  return <section className="ask-card" aria-labelledby="ask-title"><div className="ask-heading"><MessageCircleQuestion aria-hidden="true" /><div><h3 id="ask-title">{t.missing}</h3><p>{t.missingHelp}</p></div></div><div className="ask-options">{askOptions.map((option) => <button type="button" key={option.key} disabled={selected.includes(option.key)} onClick={() => onSelect(option.key)}><span>{option.label}</span>{option.value}</button>)}</div></section>
-}
-
 function SettingsDialog({ dialogRef, locale, theme, onLocale, onTheme, t }: {
   dialogRef: React.RefObject<HTMLDialogElement | null>; locale: Locale; theme: Theme;
   onLocale: (locale: Locale) => void; onTheme: (theme: Theme) => void; t: Copy
@@ -212,11 +215,27 @@ function Workspace() {
   const [messages, setMessages] = useState<Message[]>(initialMessages)
   const [draft, setDraft] = useState('')
   const [collapsed, setCollapsed] = useState(false)
+  const [recent, setRecent] = useState<WorkOrderRecord[]>([])
+  const [readFailed, setReadFailed] = useState(false)
+  const sequence = useRef(2)
+  const pendingSaves = useRef(new Set<number>())
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const settingsRef = useRef<HTMLDialogElement>(null)
   const navRef = useRef<HTMLDialogElement>(null)
   const endRef = useRef<HTMLDivElement>(null)
   const t = copy[locale]
+  const workCopy = workOrderLabels[locale]
+  useEffect(() => {
+    let active = true
+    listWorkOrders().then(records => {
+      if (!active) return
+      setRecent(current => {
+        const known = new Set(current.map(record => record.id))
+        return [...current, ...records.filter(record => !known.has(record.id))]
+      })
+    }, () => { if (active) setReadFailed(true) })
+    return () => { active = false }
+  }, [])
   useEffect(() => { document.documentElement.lang = locale; localStorage.setItem('kata-locale', locale) }, [locale])
   useEffect(() => {
     const meta = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]')
@@ -231,17 +250,43 @@ function Workspace() {
   }, [draft])
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }) }, [messages])
 
-  const addDocument = (document: DocKind) => setMessages((items) => [...items, { id: Date.now(), kind: 'document', document }])
-  const newDocument = () => setMessages([{ id: Date.now(), kind: 'text', role: 'assistant', text: 'empty' }])
+  const addDocument = (document: DocKind) => {
+    const id = ++sequence.current
+    setMessages(items => [...items, { id, kind: 'document', document }])
+  }
+  const openWorkOrder = (record: WorkOrderRecord) => {
+    const id = ++sequence.current
+    setMessages(items => [...items, { id, kind: 'saved-work', record }])
+  }
+  const newDocument = () => setMessages([{ id: ++sequence.current, kind: 'text', role: 'assistant', text: 'empty' }])
+  const saveDraft = async (id: number, fields: Candidates) => {
+    if (pendingSaves.current.has(id) || validate(workOrderSchema.fields, fields).length) return
+    pendingSaves.current.add(id)
+    try {
+      const record = await saveWorkOrder(fields)
+      setRecent(items => [record, ...items.filter(item => item.id !== record.id)])
+      setReadFailed(false)
+      setMessages(items => items.map(item => item.id === id ? { id, kind: 'saved-work', record } : item))
+    } catch {
+      setMessages(items => items.map(item => item.id === id ? { id, kind: 'work-draft', fields, failed: true } : item))
+    } finally {
+      pendingSaves.current.delete(id)
+    }
+  }
   const submitText = (value = draft) => {
     const text = value.trim(); if (!text) return
-    const normalized = text.toLowerCase()
-    const next: Message[] = [{ id: Date.now(), kind: 'text', role: 'user', text }]
-    if (/work|작업|作業/.test(normalized)) next.push({ id: Date.now() + 1, kind: 'ask', selected: [] })
-    else if (/estimate|견적|見積|momo|모모/.test(normalized)) next.push({ id: Date.now() + 1, kind: 'document', document: 'estimate' })
-    else if (/invoice|청구|請求/.test(normalized)) next.push({ id: Date.now() + 1, kind: 'document', document: 'invoice' })
-    else next.push({ id: Date.now() + 1, kind: 'text', role: 'assistant', text: 'unrecognized' })
-    setMessages((items) => [...items, ...next]); setDraft('')
+    const userMessage: Message = { id: ++sequence.current, kind: 'text', role: 'user', text }
+    const id = ++sequence.current
+    const demo = text === t.promptEstimate ? 'estimate' : text === t.promptInvoice ? 'invoice' : undefined
+    if (demo) {
+      setMessages(items => [...items, userMessage, { id, kind: 'document', document: demo }])
+    } else {
+      const input = text === t.promptWork ? '' : text
+      const fields = ruleBasedCodec.extract(input, new Date().getFullYear())
+      setMessages(items => [...items, userMessage, { id, kind: 'work-draft', fields }])
+      void saveDraft(id, fields)
+    }
+    setDraft('')
   }
   const handleKey = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === 'Enter' && !event.shiftKey) {
@@ -250,23 +295,29 @@ function Workspace() {
       event.currentTarget.form?.requestSubmit()
     }
   }
-  const selectAsk = (messageId: number, key: string) => setMessages((items) => items.flatMap((item) => {
-    if (item.kind !== 'ask' || item.id !== messageId) return [item]
-    const selected = [...item.selected, key]
-    return selected.length === askOptions.length
-      ? [{ id: Date.now(), kind: 'document' as const, document: 'workOrder' as const }]
-      : [{ ...item, selected }]
-  }))
+  const updateDraft = (id: number, fields: Candidates) => {
+    if (pendingSaves.current.has(id)) return
+    setMessages(items => items.map(item => item.id === id ? { id, kind: 'work-draft', fields } : item))
+    void saveDraft(id, fields)
+  }
+  const recentProps = { recent, onOpen: openWorkOrder, localNotice: readFailed ? workCopy.readError : workCopy.local }
   return <div className={collapsed ? 'app-shell sidebar-collapsed' : 'app-shell'}>
-    <aside className="desktop-sidebar"><SidebarContent t={t} onNew={newDocument} onDocument={addDocument} onSettings={() => settingsRef.current?.showModal()} /></aside>
-    <dialog id="mobile-navigation" className="mobile-nav" ref={navRef} aria-label={t.menu} onClick={(event) => { if (event.target === event.currentTarget) event.currentTarget.close() }}><div><Button variant="ghost" size="icon" aria-label={t.close} className="drawer-close" onClick={() => navRef.current?.close()}><X aria-hidden="true" /></Button><SidebarContent t={t} onNew={newDocument} onDocument={addDocument} onSettings={() => settingsRef.current?.showModal()} onNavigate={() => navRef.current?.close()} /></div></dialog>
+    <aside className="desktop-sidebar"><SidebarContent {...recentProps} t={t} onNew={newDocument} onDocument={addDocument} onSettings={() => settingsRef.current?.showModal()} /></aside>
+    <dialog id="mobile-navigation" className="mobile-nav" ref={navRef} aria-label={t.menu} onClick={(event) => { if (event.target === event.currentTarget) event.currentTarget.close() }}><div><Button variant="ghost" size="icon" aria-label={t.close} className="drawer-close" onClick={() => navRef.current?.close()}><X aria-hidden="true" /></Button><SidebarContent {...recentProps} t={t} onNew={newDocument} onDocument={addDocument} onSettings={() => settingsRef.current?.showModal()} onNavigate={() => navRef.current?.close()} /></div></dialog>
     <main className="chat-main">
       <header className="app-header"><div><Button variant="ghost" size="icon" aria-label={t.menu} aria-expanded={!collapsed} className="desktop-menu" onClick={() => setCollapsed((value) => !value)}><Menu aria-hidden="true" /></Button><Button variant="ghost" size="icon" aria-label={t.menu} aria-controls="mobile-navigation" className="mobile-menu" onClick={() => navRef.current?.showModal()}><Menu aria-hidden="true" /></Button><div><p>{t.workspace}</p><span>LOCAL CELL / 9 TYPES</span></div></div><Button variant="ghost" size="icon" aria-label={t.search}><Search aria-hidden="true" /></Button></header>
       <div className="conversation"><section className="conversation-intro"><p className="eyebrow">CONCISE · FAST · ACCURATE</p><h1>{t.greeting}</h1><div className="prompt-row"><button onClick={() => submitText(t.promptWork)} type="button"><ClipboardList aria-hidden="true" />{t.promptWork}</button><button onClick={() => submitText(t.promptEstimate)} type="button"><Calculator aria-hidden="true" />{t.promptEstimate}</button><button onClick={() => submitText(t.promptInvoice)} type="button"><Receipt aria-hidden="true" />{t.promptInvoice}</button></div></section>
         <div className="message-list">{messages.map((message) => {
           if (message.kind === 'text') return <div key={message.id} className={`message ${message.role}`}><p>{message.role === 'assistant' && message.text in t ? t[message.text as keyof Copy] : message.text}</p></div>
           if (message.kind === 'document') return <DocumentCard key={message.id} kind={message.document} t={t} />
-          return <AskCard key={message.id} selected={message.selected} onSelect={(key) => selectAsk(message.id, key)} t={t} />
+          if (message.kind === 'saved-work') return <WorkOrderCard key={message.id} record={message.record} t={t} />
+          const issues = validate(workOrderSchema.fields, message.fields)
+          if (issues.length) return <WorkOrderQuestions key={message.id} issues={issues} t={workCopy}
+            onAnswer={(name, value) => updateDraft(message.id, { ...message.fields, [name]: value })} />
+          return <div key={message.id} className="message assistant">
+            <p role="status">{message.failed ? workCopy.saveError : workCopy.saving}</p>
+            {message.failed && <Button type="button" onClick={() => updateDraft(message.id, message.fields)}>{workCopy.retry}</Button>}
+          </div>
         })}<div ref={endRef} /></div>
       </div>
       <div className="composer-wrap"><form className="composer" onSubmit={(event) => { event.preventDefault(); submitText() }}><Button type="button" variant="ghost" size="icon" aria-label={t.attach}><Plus aria-hidden="true" /></Button><label className="sr-only" htmlFor="message-input">{t.message}</label><textarea ref={textareaRef} id="message-input" name="message" rows={1} value={draft} placeholder={t.message} onChange={(event) => setDraft(event.target.value)} onKeyDown={handleKey} /><Button type="button" variant="ghost" size="icon" aria-label={t.voice}><Mic aria-hidden="true" /></Button><Button type="submit" size="icon" aria-label={t.send} disabled={!draft.trim()}><ArrowUp aria-hidden="true" /></Button></form><p>Enter to send · Shift + Enter for new line</p></div>

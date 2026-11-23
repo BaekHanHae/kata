@@ -158,3 +158,37 @@ dialog{color:var(--foreground)}.settings-dialog{width:100%;max-width:none;height
 }
 @media(forced-colors:active){.document-card,.ask-card,.composer,.status-stamp,.calculate-badge{border:1px solid CanvasText}.recent-dot{border:1px solid CanvasText}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition-duration:.01ms!important;animation-duration:.01ms!important}}
+.work-issues {
+  margin: .75rem 0;
+  padding-inline-start: 1.5rem;
+  list-style: decimal;
+}
+.work-answer { display: grid; gap: .5rem; }
+.work-answer label, .work-answer legend { font-weight: 600; }
+.work-answer-controls { display: flex; flex-wrap: wrap; gap: .5rem; }
+.work-answer input {
+  min-width: 0;
+  min-height: 48px;
+  flex: 1 1 12rem;
+  padding: .5rem .75rem;
+  border: 1px solid var(--input);
+  border-radius: var(--radius);
+  background: var(--background);
+  font-size: 1rem;
+}
+.work-answer input:is(:user-invalid, [aria-invalid="true"]) { border-color: var(--destructive); }
+.work-answer .ask-options { padding-inline-start: 0; }
+.work-answer button { min-height: 48px; }
+.work-letter { white-space: pre-wrap; overflow-wrap: anywhere; }
+.saved-work-order .doc-type code { overflow-wrap: anywhere; }
+.work-data { width: 100%; border-collapse: collapse; font-family: var(--font-mono); }
+.work-data th, .work-data td {
+  padding: .5rem .75rem;
+  border: 1px solid var(--border);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.work-data th { background: var(--secondary); white-space: nowrap; }
+.recent-nav { overflow-y: auto; }
+.recent-nav button span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.local-storage-note { margin-block: .75rem; color: var(--muted-foreground); font-size: .875rem; }
