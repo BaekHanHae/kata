@@ -1,7 +1,8 @@
-import { ArrowUp, Braces, Calculator, ClipboardList, FileCheck, FileText, Link, Menu, Mic, Plus, Receipt, Search, Settings, Stamp, X } from 'lucide-react'
+import { ArrowUp, BookOpen, Braces, Calculator, ClipboardList, FileCheck, FileText, Link, Menu, Mic, Plus, Receipt, Search, Settings, Stamp, X } from 'lucide-react'
 import { type FormEvent, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { StoredDocumentCard, WorkOrderQuestions, workOrderLabels } from './components/work-order'
+import { firstExample, guideLabels, guideStateKey, secondExample, WorkOrderGuide, type Guide } from './components/work-order-guide'
 import { ruleBasedCodec } from './core/codec'
 import { listDocuments, saveWorkOrder, seedProjectOverview, type DocumentRecord } from './core/store'
 import { projectSchema, validate, workOrderSchema, type Candidates } from './core/validator'
@@ -131,9 +132,10 @@ function Login({ onEnter }: { onEnter: () => void }) {
 
 const typeItems = [['workOrder', ClipboardList], ['estimate', Calculator], ['invoice', Receipt], ['approval', Stamp]] as const
 
-function SidebarContent({ t, recent, onOpen, localNotice, onNew, onDocument, onSettings, onNavigate }: {
+function SidebarContent({ t, recent, onOpen, localNotice, onNew, onDocument, onSettings, onNavigate, guideTitle, onGuide }: {
   t: Copy; onNew: () => void; onDocument: (kind: DocKind) => void; onSettings: () => void; onNavigate?: () => void
   recent: DocumentRecord[]; onOpen: (record: DocumentRecord) => void; localNotice: string
+  guideTitle: string; onGuide: () => void
 }) {
   return <div className="sidebar-inner">
     <div className="sidebar-brand"><Wordmark compact /></div>
@@ -161,6 +163,7 @@ function SidebarContent({ t, recent, onOpen, localNotice, onNew, onDocument, onS
       </ul>
     </nav>
     <p className="local-storage-note">{localNotice}</p>
+    <button className="guide-link" type="button" onClick={() => { onGuide(); onNavigate?.() }}><BookOpen aria-hidden="true" />{guideTitle}</button>
     <button className="settings-link" type="button" onClick={() => { onSettings(); onNavigate?.() }}><Settings aria-hidden="true" />{t.settings}</button>
   </div>
 }
@@ -227,6 +230,7 @@ function Workspace() {
   const [recent, setRecent] = useState<DocumentRecord[]>([])
   const [readFailed, setReadFailed] = useState(false)
   const [seedInvalid, setSeedInvalid] = useState(false)
+  const [guide, setGuide] = useState<Guide>()
   const sequence = useRef(2)
   const pendingSaves = useRef(new Set<number>())
   const textareaRef = useRef<HTMLTextAreaElement>(null)
@@ -242,6 +246,9 @@ function Workspace() {
       return listDocuments()
     }).then(records => {
       if (!active) return
+      if (!localStorage.getItem(guideStateKey) && !records.some(record => record.type === workOrderSchema.type_name)) {
+        setGuide(current => current ?? { step: 0 })
+      }
       setRecent(current => {
         const known = new Set(current.map(record => record.id))
         const supported = records.filter(record => record.type === workOrderSchema.type_name || record.type === projectSchema.type_name)
@@ -262,8 +269,27 @@ function Workspace() {
       textareaRef.current.style.height = `${Math.min(textareaRef.current.scrollHeight, 160)}px`
     }
   }, [draft])
-  useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }) }, [messages])
+  useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }) }, [messages, guide?.step])
 
+  const startGuide = () => {
+    setGuide({ step: 1 })
+    endRef.current?.scrollIntoView({ block: 'nearest' })
+  }
+  const closeGuide = (result: 'completed' | 'skipped') => {
+    localStorage.setItem(guideStateKey, result)
+    setGuide(undefined)
+  }
+  const insertExample = (example: string) => {
+    setDraft(example)
+    textareaRef.current?.focus()
+  }
+  const observeGuideView = (recordId: string, dataView: boolean) => {
+    setGuide(current => {
+      if (current?.step !== 2 || current.recordId !== recordId) return current
+      if (dataView) return { ...current, sawData: true }
+      return current.sawData ? { step: 3 } : current
+    })
+  }
   const addDocument = (document: DocKind) => {
     const id = ++sequence.current
     setMessages(items => [...items, { id, kind: 'document', document }])
@@ -281,6 +307,11 @@ function Workspace() {
       setRecent(items => [record, ...items.filter(item => item.id !== record.id)])
       setReadFailed(false)
       setMessages(items => items.map(item => item.id === id ? { id, kind: 'saved-document', record } : item))
+      setGuide(current => {
+        if (current?.step === 1 && current.submission === id) return { step: 2, recordId: record.id, sawData: false }
+        if (current?.step === 3 && current.submission === id) return { step: 4 }
+        return current
+      })
     } catch {
       setMessages(items => items.map(item => item.id === id ? { id, kind: 'work-draft', fields, failed: true } : item))
     } finally {
@@ -297,6 +328,11 @@ function Workspace() {
     } else {
       const input = text === t.promptWork ? '' : text
       const fields = ruleBasedCodec.extract(input, new Date().getFullYear())
+      setGuide(current => {
+        if (current?.step === 1 && text === firstExample) return { step: 1, submission: id }
+        if (current?.step === 3 && text === secondExample) return { step: 3, submission: id }
+        return current
+      })
       setMessages(items => [...items, userMessage, { id, kind: 'work-draft', fields }])
       void saveDraft(id, fields)
     }
@@ -314,7 +350,13 @@ function Workspace() {
     setMessages(items => items.map(item => item.id === id ? { id, kind: 'work-draft', fields } : item))
     void saveDraft(id, fields)
   }
-  const recentProps = { recent, onOpen: openDocument, localNotice: readFailed ? workCopy.readError : workCopy.local }
+  useEffect(() => {
+    if (guide?.step === 4) localStorage.setItem(guideStateKey, 'completed')
+  }, [guide?.step])
+  const recentProps = {
+    recent, onOpen: openDocument, localNotice: readFailed ? workCopy.readError : workCopy.local,
+    guideTitle: guideLabels[locale].title, onGuide: startGuide,
+  }
   return <div className={collapsed ? 'app-shell sidebar-collapsed' : 'app-shell'}>
     <aside className="desktop-sidebar"><SidebarContent {...recentProps} t={t} onNew={newDocument} onDocument={addDocument} onSettings={() => settingsRef.current?.showModal()} /></aside>
     <dialog id="mobile-navigation" className="mobile-nav" ref={navRef} aria-label={t.menu} onClick={(event) => { if (event.target === event.currentTarget) event.currentTarget.close() }}><div><Button variant="ghost" size="icon" aria-label={t.close} className="drawer-close" onClick={() => navRef.current?.close()}><X aria-hidden="true" /></Button><SidebarContent {...recentProps} t={t} onNew={newDocument} onDocument={addDocument} onSettings={() => settingsRef.current?.showModal()} onNavigate={() => navRef.current?.close()} /></div></dialog>
@@ -326,7 +368,8 @@ function Workspace() {
           {messages.map((message) => {
           if (message.kind === 'text') return <div key={message.id} className={`message ${message.role}`}><p>{message.role === 'assistant' && message.text in t ? t[message.text as keyof Copy] : message.text}</p></div>
           if (message.kind === 'document') return <DocumentCard key={message.id} kind={message.document} t={t} />
-          if (message.kind === 'saved-document') return <StoredDocumentCard key={message.id} record={message.record} t={t} />
+          if (message.kind === 'saved-document') return <StoredDocumentCard key={message.id} record={message.record} t={t}
+            onViewChange={guide?.step === 2 && guide.recordId === message.record.id ? dataView => observeGuideView(message.record.id, dataView) : undefined} />
           const issues = validate(workOrderSchema.fields, message.fields)
           if (issues.length) return <WorkOrderQuestions key={message.id} issues={issues} t={workCopy}
             onAnswer={(name, value) => updateDraft(message.id, { ...message.fields, [name]: value })} />
@@ -334,7 +377,12 @@ function Workspace() {
             <p role="status">{message.failed ? workCopy.saveError : workCopy.saving}</p>
             {message.failed && <Button type="button" onClick={() => updateDraft(message.id, message.fields)}>{workCopy.retry}</Button>}
           </div>
-        })}<div ref={endRef} /></div>
+        })}
+          {guide && <WorkOrderGuide step={guide.step} t={guideLabels[locale]} onStart={startGuide}
+            onSkip={() => closeGuide(guide.step === 4 ? 'completed' : 'skipped')}
+            onInsert={insertExample} onFinish={() => closeGuide('completed')} />}
+          <div ref={endRef} />
+        </div>
       </div>
       <div className="composer-wrap"><form className="composer" onSubmit={(event) => { event.preventDefault(); submitText() }}><Button type="button" variant="ghost" size="icon" aria-label={t.attach}><Plus aria-hidden="true" /></Button><label className="sr-only" htmlFor="message-input">{t.message}</label><textarea ref={textareaRef} id="message-input" name="message" rows={1} value={draft} placeholder={t.message} onChange={(event) => setDraft(event.target.value)} onKeyDown={handleKey} /><Button type="button" variant="ghost" size="icon" aria-label={t.voice}><Mic aria-hidden="true" /></Button><Button type="submit" size="icon" aria-label={t.send} disabled={!draft.trim()}><ArrowUp aria-hidden="true" /></Button></form><p>Enter to send · Shift + Enter for new line</p></div>
     </main>

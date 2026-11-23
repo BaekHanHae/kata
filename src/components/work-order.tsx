@@ -117,11 +117,17 @@ function AnswerForm({ field, t, onAnswer }: {
   )
 }
 
-export function StoredDocumentCard({ record, t }: {
+export function StoredDocumentCard({ record, t, onViewChange }: {
   record: DocumentRecord
   t: { workOrder: string; projectOverview: string; documentView: string; dataView: string; passed: string }
+  onViewChange?: (dataView: boolean) => void
 }) {
   const [dataView, setDataView] = useState(false)
+  const changeView = (next: boolean) => {
+    if (next === dataView) return
+    setDataView(next)
+    onViewChange?.(next)
+  }
   const id = useId()
   const { fields } = record
   const isProject = record.type === projectSchema.type_name
@@ -137,10 +143,10 @@ export function StoredDocumentCard({ record, t }: {
           <div><p>{typeLabel}</p><code>{record.id} · v{schema.type_version}</code></div>
         </div>
         <div className="view-switch" role="group" aria-label={typeLabel}>
-          <button type="button" aria-label={t.documentView} aria-pressed={!dataView} onClick={() => setDataView(false)}>
+          <button type="button" aria-label={t.documentView} aria-pressed={!dataView} onClick={() => changeView(false)}>
             <FileText aria-hidden="true" /><span>{t.documentView}</span>
           </button>
-          <button type="button" aria-label={t.dataView} aria-pressed={dataView} onClick={() => setDataView(true)}>
+          <button type="button" aria-label={t.dataView} aria-pressed={dataView} onClick={() => changeView(true)}>
             <Braces aria-hidden="true" /><span>{t.dataView}</span>
           </button>
         </div>

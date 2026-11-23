@@ -78,6 +78,9 @@ svg{width:20px;height:20px;stroke-width:1.8}
 .recent-nav button{overflow:hidden;color:var(--muted-foreground);font-size:13px;white-space:nowrap;text-overflow:ellipsis}
 .recent-dot{width:7px;height:7px;flex:none;border-radius:50%;background:var(--primary)}.recent-dot.ask{background:var(--ask)}.recent-dot.pass{background:var(--pass)}.recent-dot.vermillion{background:var(--vermillion)}
 .settings-link{margin-top:auto;border-top:1px solid var(--border);border-radius:0;padding-top:16px}
+.guide-link{display:flex;min-height:42px;align-items:center;gap:12px;border:0;border-radius:7px;background:transparent;padding:8px 10px;text-align:left;cursor:pointer}
+.guide-link:hover{background:var(--accent);color:var(--accent-foreground)}
+.guide-link svg{width:16px;height:16px}
 .chat-main{display:grid;min-width:0;height:100dvh;grid-template-rows:auto minmax(0,1fr) auto;background:var(--background)}
 .app-header{display:flex;min-height:66px;align-items:center;justify-content:space-between;border-bottom:1px solid var(--border);padding:8px 22px;background:color-mix(in oklab,var(--background) 92%,transparent)}
 .app-header>div{display:flex;align-items:center;gap:12px}.app-header p{margin:0;font-weight:600}
@@ -91,6 +94,11 @@ svg{width:20px;height:20px;stroke-width:1.8}
 .prompt-row{display:flex;flex-wrap:wrap;gap:8px}.prompt-row button{display:inline-flex;min-height:42px;align-items:center;gap:8px;border:1px solid var(--border);border-radius:999px;background:var(--card);padding:8px 14px;cursor:pointer}
 .prompt-row button:hover{border-color:var(--primary);color:var(--primary)}.prompt-row svg{width:16px;height:16px}
 .message-list{display:grid;gap:20px;padding-bottom:24px}.message{max-width:680px;border-left:2px solid var(--primary);padding:3px 0 3px 16px}.message p{margin:0}
+.work-order-guide{display:grid;gap:12px}
+.work-order-guide header,.guide-progress,.guide-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.work-order-guide h2{margin:0;font-size:1rem}
+.guide-progress{font-variant-numeric:tabular-nums}
+.guide-progress progress{width:64px;accent-color:var(--primary)}
 .message.user{justify-self:end;border:0;border-radius:14px 14px 3px 14px;background:var(--secondary);padding:10px 14px}
 
 /* Cards */
