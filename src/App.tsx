@@ -57,18 +57,26 @@ const copy = {
 
 type Copy = (typeof copy)[Locale]
 const workOrder = {
-  title: '로그인 실패 코드 표시', assignee: '박도윤', due: '2026-11-27', status: '진행중',
+  title: '로그인 화면에 실패 코드 표시', assignee: 'opencode', reviewer: 'Muse', due: '2026-11-20', status: '대기',
   tasks: ['실패 응답 코드 매핑', '로그인 폼 오류 위치에 코드 표시', '회귀 테스트 추가'],
-  prohibited: ['인증 흐름 변경', '서버 응답 형식 변경'], reference: 'SHEET-LOGIN-4',
+  prohibited: ['인증 흐름 변경', '서버 응답 형식 변경'], reference: 'g1-fix',
 }
 const estimate = {
-  title: '카페 모모 웹사이트 개편', client: '카페 모모', assignee: '이서윤', validUntil: '2026-12-15', status: '제출됨',
-  items: [{ name: '웹사이트 디자인', quantity: 1, price: 120000 }, { name: '반응형 퍼블리싱', quantity: 1, price: 100000 }],
+  title: '카페 모모 웹사이트 개편', client: '카페 모모', assignee: 'hanhae', validUntil: '2026-11-30', status: '제출됨',
+  items: [
+    { name: '디자인', quantity: 1, unit: '식', price: 120000 },
+    { name: '코딩', quantity: 1, unit: '식', price: 80000 },
+    { name: '검수', quantity: 1, unit: '식', price: 20000 },
+  ],
 }
 const invoice = {
-  title: '카페 모모 웹사이트 개편', client: '카페 모모', assignee: '이서윤', issued: '2026-11-23', due: '2026-12-23',
-  status: '발행됨', reference: 'EST-2026-011',
-  items: [{ name: '웹사이트 디자인', quantity: 1, price: 120000 }, { name: '반응형 퍼블리싱', quantity: 1, price: 100000 }],
+  title: '카페 모모 웹사이트 개편', client: '카페 모모', assignee: '이서윤', issued: '2026-11-19', due: '2026-12-19',
+  status: '발행됨', reference: 'doc:estimate-good',
+  items: [
+    { name: '디자인', quantity: 1, unit: '식', price: 120000 },
+    { name: '코딩', quantity: 1, unit: '식', price: 80000 },
+    { name: '검수', quantity: 1, unit: '식', price: 20000 },
+  ],
 }
 const initialMessages: Message[] = [
   { id: 1, kind: 'text', role: 'assistant', text: 'intro' },
@@ -128,7 +136,7 @@ function SidebarContent({ t, onNew, onDocument, onSettings, onNavigate }: {
     <nav className="recent-nav" aria-label={t.recent}>
       <p className="nav-label">{t.recent}</p>
       <ul>
-        <li><button type="button" onClick={() => { onDocument('workOrder'); onNavigate?.() }}><span className="recent-dot ask" />로그인 실패 코드 표시</button></li>
+        <li><button type="button" onClick={() => { onDocument('workOrder'); onNavigate?.() }}><span className="recent-dot ask" />로그인 화면에 실패 코드 표시</button></li>
         <li><button type="button" onClick={() => { onDocument('estimate'); onNavigate?.() }}><span className="recent-dot pass" />카페 모모 웹사이트 개편</button></li>
         <li><button type="button" onClick={() => { onDocument('invoice'); onNavigate?.() }}><span className="recent-dot vermillion" />INV-2026-011</button></li>
       </ul>
@@ -163,14 +171,14 @@ function DocumentCard({ kind, t }: { kind: DocKind; t: Copy }) {
       <div className="document-view">
         <div className="doc-title-row"><div><p className="document-kicker">{config.label.toUpperCase()}</p><h3 id={`${config.id}-title`}>{config.title}</h3></div><span className="status-stamp"><FileCheck aria-hidden="true" />{t.passed}</span></div>
         {kind === 'workOrder' ? <>
-          <dl className="field-grid"><Field label="담당">{workOrder.assignee}</Field><Field label="기한"><time>{workOrder.due}</time></Field><Field label="상태"><span className="status-chip indigo">{workOrder.status}</span></Field><Field label="참조"><a href="#reference"><Link aria-hidden="true" />{workOrder.reference}</a></Field></dl>
+          <dl className="field-grid"><Field label="담당">{workOrder.assignee}</Field><Field label="검수자">{workOrder.reviewer}</Field><Field label="기한"><time>{workOrder.due}</time></Field><Field label="상태"><span className="status-chip indigo">{workOrder.status}</span></Field><Field label="근거문서"><a href="#reference"><Link aria-hidden="true" />{workOrder.reference}</a></Field></dl>
           <div className="doc-lists"><div><h4>할일</h4><ol>{workOrder.tasks.map((task) => <li key={task}>{task}</li>)}</ol></div><div><h4>금지</h4><ul>{workOrder.prohibited.map((item) => <li key={item}>{item}</li>)}</ul></div></div>
         </> : <>
           <dl className="field-grid"><Field label="거래처">{kind === 'estimate' ? estimate.client : invoice.client}</Field><Field label="담당">{kind === 'estimate' ? estimate.assignee : invoice.assignee}</Field>
             {kind === 'estimate' ? <><Field label="유효기한"><time>{estimate.validUntil}</time></Field><Field label="상태"><span className="status-chip indigo">{estimate.status}</span></Field></> :
               <><Field label="청구일"><time>{invoice.issued}</time></Field><Field label="입금기한"><time>{invoice.due}</time></Field><Field label="상태"><span className="status-chip vermillion">{invoice.status}</span></Field><Field label="근거견적"><a href="#estimate"><Link aria-hidden="true" />{invoice.reference}</a></Field></>}</dl>
           <div className="items-table" role="table" aria-label="항목"><div className="items-row head" role="row"><span role="columnheader">항목</span><span role="columnheader">수량</span><span role="columnheader">단가</span><span role="columnheader">금액</span></div>
-            {(kind === 'estimate' ? estimate.items : invoice.items).map((item) => <div className="items-row" role="row" key={item.name}><span role="cell">{item.name}</span><span role="cell">{item.quantity}</span><span role="cell">{yen(item.price)}</span><span role="cell">{yen(item.price * item.quantity)}</span></div>)}</div>
+            {(kind === 'estimate' ? estimate.items : invoice.items).map((item) => <div className="items-row" role="row" key={item.name}><span role="cell">{item.name}</span><span role="cell">{item.quantity}{item.unit}</span><span role="cell">{yen(item.price)}</span><span role="cell">{yen(item.price * item.quantity)}</span></div>)}</div>
           <div className="total-row"><span className="calculate-badge">{t.calculated}</span><span>합계</span><strong>{yen(total)}</strong></div>
         </>}
       </div>}
@@ -178,8 +186,8 @@ function DocumentCard({ kind, t }: { kind: DocKind; t: Copy }) {
 }
 
 const askOptions = [
-  { key: 'assignee', label: '담당', value: '박도윤' }, { key: 'due', label: '기한', value: '2026-11-27' },
-  { key: 'status', label: '상태', value: '진행중' }, { key: 'tasks', label: '할일', value: '실패 코드 표시' },
+  { key: 'assignee', label: '담당', value: 'opencode' }, { key: 'due', label: '기한', value: '2026-11-20' },
+  { key: 'status', label: '상태', value: '대기' }, { key: 'tasks', label: '할일', value: '로그인 화면에 실패 코드 표시' },
 ]
 function AskCard({ selected, onSelect, t }: { selected: string[]; onSelect: (key: string) => void; t: Copy }) {
   return <section className="ask-card" aria-labelledby="ask-title"><div className="ask-heading"><MessageCircleQuestion aria-hidden="true" /><div><h3 id="ask-title">{t.missing}</h3><p>{t.missingHelp}</p></div></div><div className="ask-options">{askOptions.map((option) => <button type="button" key={option.key} disabled={selected.includes(option.key)} onClick={() => onSelect(option.key)}><span>{option.label}</span>{option.value}</button>)}</div></section>
