@@ -1,10 +1,10 @@
 import { ArrowUp, Braces, Calculator, ClipboardList, FileCheck, FileText, Link, Menu, Mic, Plus, Receipt, Search, Settings, Stamp, X } from 'lucide-react'
 import { type FormEvent, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { WorkOrderCard, WorkOrderQuestions, workOrderLabels } from './components/work-order'
+import { StoredDocumentCard, WorkOrderQuestions, workOrderLabels } from './components/work-order'
 import { ruleBasedCodec } from './core/codec'
-import { listWorkOrders, saveWorkOrder, type WorkOrderRecord } from './core/store'
-import { validate, workOrderSchema, type Candidates } from './core/validator'
+import { listDocuments, saveWorkOrder, seedProjectOverview, type DocumentRecord } from './core/store'
+import { projectSchema, validate, workOrderSchema, type Candidates } from './core/validator'
 
 type Locale = 'en' | 'ko' | 'ja'
 type Theme = 'light dark' | 'light' | 'dark'
@@ -13,13 +13,14 @@ type Message =
   | { id: number; kind: 'text'; role: 'user' | 'assistant'; text: string }
   | { id: number; kind: 'document'; document: DocKind }
   | { id: number; kind: 'work-draft'; fields: Candidates; failed?: boolean }
-  | { id: number; kind: 'saved-work'; record: WorkOrderRecord }
+  | { id: number; kind: 'saved-document'; record: DocumentRecord }
 
 const copy = {
   en: {
     pinLabel: '6-digit access PIN', pinHelp: 'Enter any six digits to open this test workspace.', enter: 'Enter workspace',
     menu: 'Menu', close: 'Close menu', newDocument: 'New document', documentTypes: 'Document types', recent: 'Recent',
     workOrder: 'Work order', estimate: 'Estimate', invoice: 'Invoice', approval: 'Approval', settings: 'Settings',
+    projectOverview: 'Project overview', seedInvalid: 'Project overview failed validation and was skipped.',
     workspace: 'KATA workspace', search: 'Search documents', greeting: 'What would you like to structure?',
     intro: 'Write a short instruction. KATA turns it into typed fields and checks what is missing.',
     promptWork: 'Create work order', promptEstimate: 'Create Café Momo estimate', promptInvoice: 'Create invoice',
@@ -34,6 +35,7 @@ const copy = {
     pinLabel: '6자리 접속 PIN', pinHelp: '테스트 작업 공간을 열려면 숫자 여섯 자리를 입력하세요.', enter: '작업 공간 열기',
     menu: '메뉴', close: '메뉴 닫기', newDocument: '새 문서', documentTypes: '문서 타입', recent: '최근 문서',
     workOrder: '작업지시', estimate: '견적서', invoice: '청구서', approval: '결재', settings: '설정',
+    projectOverview: '프로젝트 개요', seedInvalid: '프로젝트 개요가 검사를 통과하지 못해 저장하지 않았습니다.',
     workspace: 'KATA 작업 공간', search: '문서 검색', greeting: '무엇을 구조화할까요?',
     intro: '짧은 지시를 쓰세요. KATA가 타입이 있는 칸으로 바꾸고 누락을 검사합니다.',
     promptWork: '작업지시 만들기', promptEstimate: '카페 모모 견적서 만들기', promptInvoice: '청구서 만들기',
@@ -48,6 +50,7 @@ const copy = {
     pinLabel: '6桁のアクセスPIN', pinHelp: 'テスト用ワークスペースを開くには、任意の6桁を入力してください。', enter: 'ワークスペースを開く',
     menu: 'メニュー', close: 'メニューを閉じる', newDocument: '新規文書', documentTypes: '文書タイプ', recent: '最近の文書',
     workOrder: '作業指示', estimate: '見積書', invoice: '請求書', approval: '承認', settings: '設定',
+    projectOverview: 'プロジェクト概要', seedInvalid: 'プロジェクト概要の検証に失敗したため、保存されませんでした。',
     workspace: 'KATAワークスペース', search: '文書を検索', greeting: '何を構造化しますか？',
     intro: '短い指示を書いてください。KATAが型付きフィールドに変換し、不足を確認します。',
     promptWork: '作業指示を作成', promptEstimate: 'カフェモモの見積書を作成', promptInvoice: '請求書を作成',
@@ -130,7 +133,7 @@ const typeItems = [['workOrder', ClipboardList], ['estimate', Calculator], ['inv
 
 function SidebarContent({ t, recent, onOpen, localNotice, onNew, onDocument, onSettings, onNavigate }: {
   t: Copy; onNew: () => void; onDocument: (kind: DocKind) => void; onSettings: () => void; onNavigate?: () => void
-  recent: WorkOrderRecord[]; onOpen: (record: WorkOrderRecord) => void; localNotice: string
+  recent: DocumentRecord[]; onOpen: (record: DocumentRecord) => void; localNotice: string
 }) {
   return <div className="sidebar-inner">
     <div className="sidebar-brand"><Wordmark compact /></div>
@@ -142,13 +145,19 @@ function SidebarContent({ t, recent, onOpen, localNotice, onNew, onDocument, onS
     <nav className="recent-nav" aria-label={t.recent}>
       <p className="nav-label">{t.recent}</p>
       <ul>
-        {recent.map(record => (
-          <li key={record.id}>
-            <button type="button" onClick={() => { onOpen(record); onNavigate?.() }}>
-              <span className="recent-dot pass" /><span>{String(record.fields.제목)}</span>
-            </button>
-          </li>
-        ))}
+        {recent.map(record => {
+          const isProject = record.type === projectSchema.type_name
+          const title = String(isProject ? record.fields.이름 : record.fields.제목)
+          return (
+            <li key={record.id}>
+              <button type="button" onClick={() => { onOpen(record); onNavigate?.() }}>
+                <span className="recent-dot pass" />
+                <span className="recent-title">{title}</span>
+                <span className="recent-type">{isProject ? t.projectOverview : t.workOrder}</span>
+              </button>
+            </li>
+          )
+        })}
       </ul>
     </nav>
     <p className="local-storage-note">{localNotice}</p>
@@ -215,8 +224,9 @@ function Workspace() {
   const [messages, setMessages] = useState<Message[]>(initialMessages)
   const [draft, setDraft] = useState('')
   const [collapsed, setCollapsed] = useState(false)
-  const [recent, setRecent] = useState<WorkOrderRecord[]>([])
+  const [recent, setRecent] = useState<DocumentRecord[]>([])
   const [readFailed, setReadFailed] = useState(false)
+  const [seedInvalid, setSeedInvalid] = useState(false)
   const sequence = useRef(2)
   const pendingSaves = useRef(new Set<number>())
   const textareaRef = useRef<HTMLTextAreaElement>(null)
@@ -227,11 +237,15 @@ function Workspace() {
   const workCopy = workOrderLabels[locale]
   useEffect(() => {
     let active = true
-    listWorkOrders().then(records => {
+    seedProjectOverview().then(valid => {
+      if (active) setSeedInvalid(!valid)
+      return listDocuments()
+    }).then(records => {
       if (!active) return
       setRecent(current => {
         const known = new Set(current.map(record => record.id))
-        return [...current, ...records.filter(record => !known.has(record.id))]
+        const supported = records.filter(record => record.type === workOrderSchema.type_name || record.type === projectSchema.type_name)
+        return [...current, ...supported.filter(record => !known.has(record.id))]
       })
     }, () => { if (active) setReadFailed(true) })
     return () => { active = false }
@@ -254,9 +268,9 @@ function Workspace() {
     const id = ++sequence.current
     setMessages(items => [...items, { id, kind: 'document', document }])
   }
-  const openWorkOrder = (record: WorkOrderRecord) => {
+  const openDocument = (record: DocumentRecord) => {
     const id = ++sequence.current
-    setMessages(items => [...items, { id, kind: 'saved-work', record }])
+    setMessages(items => [...items, { id, kind: 'saved-document', record }])
   }
   const newDocument = () => setMessages([{ id: ++sequence.current, kind: 'text', role: 'assistant', text: 'empty' }])
   const saveDraft = async (id: number, fields: Candidates) => {
@@ -266,7 +280,7 @@ function Workspace() {
       const record = await saveWorkOrder(fields)
       setRecent(items => [record, ...items.filter(item => item.id !== record.id)])
       setReadFailed(false)
-      setMessages(items => items.map(item => item.id === id ? { id, kind: 'saved-work', record } : item))
+      setMessages(items => items.map(item => item.id === id ? { id, kind: 'saved-document', record } : item))
     } catch {
       setMessages(items => items.map(item => item.id === id ? { id, kind: 'work-draft', fields, failed: true } : item))
     } finally {
@@ -300,17 +314,19 @@ function Workspace() {
     setMessages(items => items.map(item => item.id === id ? { id, kind: 'work-draft', fields } : item))
     void saveDraft(id, fields)
   }
-  const recentProps = { recent, onOpen: openWorkOrder, localNotice: readFailed ? workCopy.readError : workCopy.local }
+  const recentProps = { recent, onOpen: openDocument, localNotice: readFailed ? workCopy.readError : workCopy.local }
   return <div className={collapsed ? 'app-shell sidebar-collapsed' : 'app-shell'}>
     <aside className="desktop-sidebar"><SidebarContent {...recentProps} t={t} onNew={newDocument} onDocument={addDocument} onSettings={() => settingsRef.current?.showModal()} /></aside>
     <dialog id="mobile-navigation" className="mobile-nav" ref={navRef} aria-label={t.menu} onClick={(event) => { if (event.target === event.currentTarget) event.currentTarget.close() }}><div><Button variant="ghost" size="icon" aria-label={t.close} className="drawer-close" onClick={() => navRef.current?.close()}><X aria-hidden="true" /></Button><SidebarContent {...recentProps} t={t} onNew={newDocument} onDocument={addDocument} onSettings={() => settingsRef.current?.showModal()} onNavigate={() => navRef.current?.close()} /></div></dialog>
     <main className="chat-main">
       <header className="app-header"><div><Button variant="ghost" size="icon" aria-label={t.menu} aria-expanded={!collapsed} className="desktop-menu" onClick={() => setCollapsed((value) => !value)}><Menu aria-hidden="true" /></Button><Button variant="ghost" size="icon" aria-label={t.menu} aria-controls="mobile-navigation" className="mobile-menu" onClick={() => navRef.current?.showModal()}><Menu aria-hidden="true" /></Button><div><p>{t.workspace}</p><span>LOCAL CELL / 9 TYPES</span></div></div><Button variant="ghost" size="icon" aria-label={t.search}><Search aria-hidden="true" /></Button></header>
       <div className="conversation"><section className="conversation-intro"><p className="eyebrow">CONCISE · FAST · ACCURATE</p><h1>{t.greeting}</h1><div className="prompt-row"><button onClick={() => submitText(t.promptWork)} type="button"><ClipboardList aria-hidden="true" />{t.promptWork}</button><button onClick={() => submitText(t.promptEstimate)} type="button"><Calculator aria-hidden="true" />{t.promptEstimate}</button><button onClick={() => submitText(t.promptInvoice)} type="button"><Receipt aria-hidden="true" />{t.promptInvoice}</button></div></section>
-        <div className="message-list">{messages.map((message) => {
+        <div className="message-list">
+          {seedInvalid && <p role="status">{t.seedInvalid}</p>}
+          {messages.map((message) => {
           if (message.kind === 'text') return <div key={message.id} className={`message ${message.role}`}><p>{message.role === 'assistant' && message.text in t ? t[message.text as keyof Copy] : message.text}</p></div>
           if (message.kind === 'document') return <DocumentCard key={message.id} kind={message.document} t={t} />
-          if (message.kind === 'saved-work') return <WorkOrderCard key={message.id} record={message.record} t={t} />
+          if (message.kind === 'saved-document') return <StoredDocumentCard key={message.id} record={message.record} t={t} />
           const issues = validate(workOrderSchema.fields, message.fields)
           if (issues.length) return <WorkOrderQuestions key={message.id} issues={issues} t={workCopy}
             onAnswer={(name, value) => updateDraft(message.id, { ...message.fields, [name]: value })} />

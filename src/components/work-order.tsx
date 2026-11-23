@@ -1,8 +1,8 @@
 import { Braces, ClipboardList, FileCheck, FileText, MessageCircleQuestion } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 import { splitList } from '../core/codec'
-import type { WorkOrderRecord } from '../core/store'
-import { validate, workOrderSchema, type FieldIssue } from '../core/validator'
+import type { DocumentRecord } from '../core/store'
+import { projectSchema, validate, workOrderSchema, type Candidates, type FieldIssue } from '../core/validator'
 import { Button } from './ui/button'
 
 const labels = {
@@ -117,21 +117,26 @@ function AnswerForm({ field, t, onAnswer }: {
   )
 }
 
-export function WorkOrderCard({ record, t }: {
-  record: WorkOrderRecord
-  t: { workOrder: string; documentView: string; dataView: string; passed: string }
+export function StoredDocumentCard({ record, t }: {
+  record: DocumentRecord
+  t: { workOrder: string; projectOverview: string; documentView: string; dataView: string; passed: string }
 }) {
   const [dataView, setDataView] = useState(false)
   const id = useId()
   const { fields } = record
+  const isProject = record.type === projectSchema.type_name
+  const schema = isProject ? projectSchema : workOrderSchema
+  const typeLabel = isProject ? t.projectOverview : t.workOrder
+  const title = String(isProject ? fields.이름 : fields.제목)
+  const Icon = isProject ? FileText : ClipboardList
   return (
-    <article className="document-card saved-work-order" aria-labelledby={id}>
+    <article className={`document-card ${isProject ? 'saved-project-overview' : 'saved-work-order'}`} aria-labelledby={id}>
       <header className="doc-header">
         <div className="doc-type">
-          <span><ClipboardList aria-hidden="true" /></span>
-          <div><p>{t.workOrder}</p><code>{record.id} · v{workOrderSchema.type_version}</code></div>
+          <span><Icon aria-hidden="true" /></span>
+          <div><p>{typeLabel}</p><code>{record.id} · v{schema.type_version}</code></div>
         </div>
-        <div className="view-switch" role="group" aria-label={t.workOrder}>
+        <div className="view-switch" role="group" aria-label={typeLabel}>
           <button type="button" aria-label={t.documentView} aria-pressed={!dataView} onClick={() => setDataView(false)}>
             <FileText aria-hidden="true" /><span>{t.documentView}</span>
           </button>
@@ -142,13 +147,13 @@ export function WorkOrderCard({ record, t }: {
       </header>
       <div className="document-view">
         <div className="doc-title-row">
-          <h3 id={id}>{String(fields.제목)}</h3>
+          <h3 id={id}>{title}{isProject && !dataView && ` — ${fields.한줄정의}`}</h3>
           <span className="status-stamp"><FileCheck aria-hidden="true" />{t.passed}</span>
         </div>
         {dataView ? (
           <table className="work-data" aria-labelledby={id} lang="ko">
             <tbody>
-              {workOrderSchema.fields.map(({ name }) => (
+              {schema.fields.map(({ name }) => (
                 <tr key={name}>
                   <th scope="row">{name}</th>
                   <td>{Array.isArray(fields[name]) ? fields[name].join(', ') : String(fields[name] ?? '—')}</td>
@@ -156,7 +161,7 @@ export function WorkOrderCard({ record, t }: {
               ))}
             </tbody>
           </table>
-        ) : (
+        ) : isProject ? <ProjectOverview fields={fields} /> : (
           <p className="work-letter" lang="ko">{`${fields.담당} 담당자님
 
 아래 작업의 진행 상황을 공유합니다.
@@ -169,5 +174,29 @@ export function WorkOrderCard({ record, t }: {
         )}
       </div>
     </article>
+  )
+}
+
+function ProjectOverview({ fields }: { fields: Candidates }) {
+  const sections = [
+    { title: '핵심 개념', items: fields.핵심개념 as string[] },
+    { title: '계획', items: fields.계획 as string[] },
+    { title: '미결 사항', items: fields.미결사항 as string[] | undefined },
+  ]
+  return (
+    <div className="project-overview" lang="ko">
+      <p>{String(fields.모토)}</p>
+      {sections.map(({ title, items }) => items?.length ? (
+        <section key={title}>
+          <h4>{title}</h4>
+          <ul role="list">
+            {items.map((item, index) => <li key={index}><span aria-hidden="true">- </span>{item}</li>)}
+          </ul>
+        </section>
+      ) : null)}
+      <p className="work-letter">{`타겟: ${(fields.타겟 as string[]).join(', ')}
+현재 단계: ${fields.현재단계} · 공개 범위: ${fields.공개범위}
+갱신일: ${fields.갱신일}`}</p>
+    </div>
   )
 }

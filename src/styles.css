@@ -190,5 +190,18 @@ dialog{color:var(--foreground)}.settings-dialog{width:100%;max-width:none;height
 }
 .work-data th { background: var(--secondary); white-space: nowrap; }
 .recent-nav { overflow-y: auto; }
-.recent-nav button span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.recent-nav button { gap: .5rem; }
+.recent-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.recent-type {
+  flex: none;
+  margin-inline-start: auto;
+  padding-inline: .375rem;
+  border: 1px solid var(--border);
+  border-radius: .25rem;
+  font-size: .6875rem;
+}
+.project-overview { display: grid; gap: 1rem; overflow-wrap: anywhere; }
+.project-overview h4 { margin-block-end: .25rem; font-weight: 600; }
+.saved-project-overview .work-data { table-layout: fixed; }
+.saved-project-overview .work-data th { width: 6.5rem; white-space: normal; }
 .local-storage-note { margin-block: .75rem; color: var(--muted-foreground); font-size: .875rem; }

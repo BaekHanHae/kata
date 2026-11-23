@@ -1,4 +1,5 @@
-import schema from '../../schema-work-order.json'
+import workOrder from '../../schema-work-order.json'
+import project from '../../schema-project.json'
 
 type FieldType = 'word' | 'person' | 'date' | 'status' | 'list' | 'ref' | 'text'
 type Field = {
@@ -8,7 +9,8 @@ type Field = {
   values?: readonly string[]
 }
 
-export const workOrderSchema = { ...schema, fields: schema.fields as Field[] }
+export const workOrderSchema = { ...workOrder, fields: workOrder.fields as Field[] }
+export const projectSchema = { ...project, fields: project.fields as Field[] }
 export type Candidates = Record<string, unknown>
 export type FieldIssue = {
   field: Field

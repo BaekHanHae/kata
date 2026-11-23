@@ -1,8 +1,9 @@
-import { validate, workOrderSchema, type Candidates } from './validator'
+import projectSeed from '../../project-kata.json'
+import { projectSchema, validate, workOrderSchema, type Candidates } from './validator'
 
-export type WorkOrderRecord = {
+export type DocumentRecord = {
   id: string
-  type: '작업지시'
+  type: string
   fields: Candidates
   createdAt: string
   updatedAt: string
@@ -37,10 +38,10 @@ async function transaction<T>(
   }
 }
 
-export async function saveWorkOrder(fields: Candidates): Promise<WorkOrderRecord> {
+export async function saveWorkOrder(fields: Candidates): Promise<DocumentRecord> {
   if (validate(workOrderSchema.fields, fields).length) throw new Error('Invalid work order')
   const now = new Date()
-  const record: WorkOrderRecord = {
+  const record: DocumentRecord = {
     id: `${now.getTime()}-${crypto.randomUUID()}`,
     type: '작업지시',
     fields,
@@ -51,8 +52,24 @@ export async function saveWorkOrder(fields: Candidates): Promise<WorkOrderRecord
   return record
 }
 
-export async function listWorkOrders(): Promise<WorkOrderRecord[]> {
-  const records: WorkOrderRecord[] = await transaction('readonly', store => store.getAll())
-  return records.filter(record => record.type === '작업지시')
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+export async function seedProjectOverview() {
+  const { type, ...fields } = projectSeed
+  if (type !== projectSchema.type_name || validate(projectSchema.fields, fields).length) return false
+  const id = 'project-kata'
+  await transaction('readwrite', store => {
+    const existing = store.getKey(id)
+    existing.onsuccess = () => {
+      if (existing.result !== undefined) return
+      const now = new Date().toISOString()
+      const record: DocumentRecord = { id, type, fields, createdAt: now, updatedAt: now }
+      store.add(record)
+    }
+    return existing
+  })
+  return true
+}
+
+export async function listDocuments(): Promise<DocumentRecord[]> {
+  const records: DocumentRecord[] = await transaction('readonly', store => store.getAll())
+  return records.sort((a, b) => b.createdAt.localeCompare(a.createdAt))
 }
