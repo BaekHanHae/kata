@@ -1,5 +1,5 @@
 import projectSeed from '../../project-kata.json'
-import { draftSchemas, projectSchema, validate, type Candidates, type DraftType } from './validator'
+import { draftSchemas, estimateSchema, projectSchema, validate, type Candidates, type DraftType } from './validator'
 
 export type DocumentRecord = {
   id: string
@@ -11,6 +11,25 @@ export type DocumentRecord = {
 
 const dbName = 'kata-local'
 const storeName = 'documents'
+
+export class MissingEstimateError extends Error {}
+
+export function estimateReference(record: DocumentRecord) {
+  return `doc:${record.id}`
+}
+
+export function matchEstimate(records: DocumentRecord[], hint?: string) {
+  if (!hint) return undefined
+  const normalize = (text: string) => text.trim().replace(/\s+/g, ' ').toLowerCase()
+  const query = normalize(hint)
+  const find = (term: string) => records.filter(record => record.type === estimateSchema.type_name &&
+    [record.fields.건명, record.fields.거래처].some(value =>
+      term && normalize(String(value ?? '')).includes(term)))
+  const full = find(query)
+  const shortened = query.replace(/\s+(?:견적서|견적)$/, '')
+  const matches = full.length || shortened === query ? full : find(shortened)
+  return matches.length === 1 ? matches[0] : undefined
+}
 
 function openDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -51,7 +70,19 @@ export async function saveDocument(kind: DraftType, candidates: Candidates): Pro
     createdAt: now.toISOString(),
     updatedAt: now.toISOString(),
   }
-  await transaction('readwrite', store => store.add(record))
+  if (kind === 'invoice') {
+    const target = await transaction('readwrite', store => {
+      const lookup = store.get(String(fields.근거견적).slice('doc:'.length))
+      lookup.onsuccess = () => {
+        const estimate: DocumentRecord | undefined = lookup.result
+        if (estimate?.type === estimateSchema.type_name) store.add(record)
+      }
+      return lookup
+    })
+    if (target?.type !== estimateSchema.type_name) throw new MissingEstimateError()
+  } else {
+    await transaction('readwrite', store => store.add(record))
+  }
   return record
 }
 

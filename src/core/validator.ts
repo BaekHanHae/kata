@@ -1,6 +1,7 @@
 import workOrder from '../../schema-work-order.json'
 import project from '../../schema-project.json'
 import estimate from '../../schema-estimate.json'
+import invoice from '../../schema-invoice.json'
 
 type FieldType = 'word' | 'person' | 'date' | 'status' | 'list' | 'ref' | 'text' | 'items'
 type Field = {
@@ -13,14 +14,15 @@ type Field = {
 export const workOrderSchema = { ...workOrder, fields: workOrder.fields as Field[] }
 export const projectSchema = { ...project, fields: project.fields as Field[] }
 export const estimateSchema = { ...estimate, fields: estimate.fields as Field[] }
-export const draftSchemas = { workOrder: workOrderSchema, estimate: estimateSchema }
+export const invoiceSchema = { ...invoice, fields: invoice.fields as Field[] }
+export const draftSchemas = { workOrder: workOrderSchema, estimate: estimateSchema, invoice: invoiceSchema }
 export type DraftType = keyof typeof draftSchemas
 export type EstimateItem = { 품목: string; 단가: number; 수량: number }
 type ItemIssue = { index: number; part: keyof EstimateItem | 'format' }
 export type Candidates = Record<string, unknown>
 export type FieldIssue = {
   field: Field
-  code: 'required' | 'type' | 'status' | 'word'
+  code: 'required' | 'type' | 'status' | 'word' | 'reference'
   items?: ItemIssue[]
 }
 

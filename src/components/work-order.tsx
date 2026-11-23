@@ -1,9 +1,9 @@
-import { Braces, Calculator, ClipboardList, FileCheck, FileText, MessageCircleQuestion } from 'lucide-react'
+import { Braces, Calculator, ClipboardList, FileCheck, FileText, MessageCircleQuestion, Receipt } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 import { splitList } from '../core/codec'
 import { parseEstimateItems } from '../core/estimate-codec'
 import type { DocumentRecord } from '../core/store'
-import { estimateSchema, projectSchema, validate, workOrderSchema, type Candidates, type EstimateItem, type FieldIssue } from '../core/validator'
+import { estimateSchema, invoiceSchema, projectSchema, validate, workOrderSchema, type Candidates, type DraftType, type EstimateItem, type FieldIssue } from '../core/validator'
 import { Button } from './ui/button'
 
 const labels = {
@@ -16,6 +16,8 @@ const labels = {
     status: 'Choose an allowed status.', word: 'Enter a phrase of at most 40 characters.',
     date: 'Enter a valid date.', list: 'Separate entries with commas.',
     resolveEstimate: 'Complete estimate', items: 'Enter items like 디자인 1식 120000원, 코딩 1식 80000원x2.',
+    resolveInvoice: 'Complete invoice', reference: 'The referenced estimate is no longer available.',
+    noEstimates: 'There are no saved estimates. Save an estimate before continuing.', cancelDraft: 'Discard draft',
     item: 'Item', format: 'Use an item name and a price ending in 원.', 품목: 'Use an item name of 1–40 characters.',
     단가: 'Enter a nonnegative whole unit price.', 수량: 'Enter a whole quantity of at least 1.',
   },
@@ -28,6 +30,8 @@ const labels = {
     status: '허용된 상태를 선택하세요.', word: '40자 이내의 구를 입력하세요.',
     date: '올바른 날짜를 입력하세요.', list: '항목을 쉼표로 구분하세요.',
     resolveEstimate: '견적서 완성', items: '디자인 1식 120000원, 코딩 1식 80000원x2처럼 입력하세요.',
+    resolveInvoice: '청구서 완성', reference: '근거견적을 찾을 수 없습니다.',
+    noEstimates: '저장된 견적서가 없습니다. 먼저 견적서를 저장하세요.', cancelDraft: '작성 중단',
     item: '항목', format: '품목과 원으로 끝나는 단가를 입력하세요.', 품목: '품목은 1~40자로 입력하세요.',
     단가: '단가는 0 이상 정수로 입력하세요.', 수량: '수량은 1 이상 정수로 입력하세요.',
   },
@@ -40,6 +44,8 @@ const labels = {
     status: '選択肢から状態を選んでください。', word: '40文字以内の短い句を入力してください。',
     date: '有効な日付を入力してください。', list: '項目はコンマで区切ってください。',
     resolveEstimate: '見積書を完成', items: '디자인 1식 120000원, 코딩 1식 80000원x2 の形式で入力してください。',
+    resolveInvoice: '請求書を完成', reference: '参照先の見積書が見つかりません。',
+    noEstimates: '保存済みの見積書がありません。先に見積書を保存してください。', cancelDraft: '作成を中止',
     item: '明細', format: '品目と末尾に 원 を付けた単価を入力してください。', 품목: '品目は1〜40文字で入力してください。',
     단가: '単価は0以上の整数で入力してください。', 수량: '数量は1以上の整数で入力してください。',
   },
@@ -52,11 +58,14 @@ function issueText(issue: FieldIssue, t: Labels) {
   return issue.items?.map(({ index, part }) => `${t.item} ${index + 1}: ${t[part]}`).join(' ') ?? t[issue.code]
 }
 
-export function WorkOrderQuestions({ issues, onAnswer, t, isEstimate }: {
+export function WorkOrderQuestions({ issues, onAnswer, t, draftType, estimates, onEstimate, onCancel }: {
   issues: FieldIssue[]
   onAnswer: (name: string, value: unknown) => void
   t: Labels
-  isEstimate: boolean
+  draftType: DraftType
+  estimates: DocumentRecord[]
+  onEstimate: (estimate: DocumentRecord) => void
+  onCancel: () => void
 }) {
   const id = useId()
   const { field } = issues[0]
@@ -64,7 +73,7 @@ export function WorkOrderQuestions({ issues, onAnswer, t, isEstimate }: {
     <section className="ask-card" aria-labelledby={id}>
       <div className="ask-heading">
         <MessageCircleQuestion aria-hidden="true" />
-        <h3 id={id}>{isEstimate ? t.resolveEstimate : t.resolve}</h3>
+        <h3 id={id}>{draftType === 'invoice' ? t.resolveInvoice : draftType === 'estimate' ? t.resolveEstimate : t.resolve}</h3>
       </div>
       <ol className="work-issues" aria-live="polite">
         {issues.map(issue => (
@@ -73,8 +82,37 @@ export function WorkOrderQuestions({ issues, onAnswer, t, isEstimate }: {
           </li>
         ))}
       </ol>
-      <AnswerForm key={field.name} field={field} t={t} onAnswer={onAnswer} />
+      {draftType === 'invoice' && field.type === 'ref' ? (
+        <EstimateChoices estimates={estimates} onSelect={onEstimate} onCancel={onCancel} t={t} />
+      ) : <AnswerForm key={field.name} field={field} t={t} onAnswer={onAnswer} />}
     </section>
+  )
+}
+
+function EstimateChoices({ estimates, onSelect, onCancel, t }: {
+  estimates: DocumentRecord[]
+  onSelect: (estimate: DocumentRecord) => void
+  onCancel: () => void
+  t: Labels
+}) {
+  const group = useRef<HTMLFieldSetElement>(null)
+  useEffect(() => {
+    group.current?.querySelector('button')?.focus({ preventScroll: true })
+  }, [])
+  return (
+    <fieldset ref={group} className="estimate-choices">
+      <legend lang="ko">근거견적</legend>
+      {estimates.length ? (
+        <ul>{estimates.map(estimate => (
+          <li key={estimate.id}>
+            <Button type="button" variant="outline" onClick={() => onSelect(estimate)}>
+              <span lang="ko">{estimateLabel(estimate)} · {yen.format(amounts(estimate.fields.항목 as EstimateItem[]).total)}</span>
+            </Button>
+          </li>
+        ))}</ul>
+      ) : <p role="status">{t.noEstimates}</p>}
+      <Button type="button" variant="ghost" onClick={onCancel}>{t.cancelDraft}</Button>
+    </fieldset>
   )
 }
 
@@ -132,9 +170,10 @@ function AnswerForm({ field, t, onAnswer }: {
   )
 }
 
-export function StoredDocumentCard({ record, t, onViewChange }: {
+export function StoredDocumentCard({ record, t, onViewChange, estimate }: {
   record: DocumentRecord
-  t: { workOrder: string; projectOverview: string; estimate: string; documentView: string; dataView: string; passed: string; calculated: string; computedValue: string; expired: string }
+  estimate?: DocumentRecord
+  t: { workOrder: string; projectOverview: string; estimate: string; invoice: string; documentView: string; dataView: string; passed: string; calculated: string; computedValue: string; expired: string; overdue: string; missingReference: string }
   onViewChange?: (dataView: boolean) => void
 }) {
   const [dataView, setDataView] = useState(false)
@@ -147,16 +186,18 @@ export function StoredDocumentCard({ record, t, onViewChange }: {
   const { fields } = record
   const isProject = record.type === projectSchema.type_name
   const isEstimate = record.type === estimateSchema.type_name
-  const schema = isProject ? projectSchema : isEstimate ? estimateSchema : workOrderSchema
-  const typeLabel = isProject ? t.projectOverview : isEstimate ? t.estimate : t.workOrder
-  const title = String(isProject ? fields.이름 : isEstimate ? fields.건명 : fields.제목)
-  const Icon = isProject ? FileText : isEstimate ? Calculator : ClipboardList
-  const items = isEstimate ? fields.항목 as EstimateItem[] : []
-  const lines = items.map(item => ({ ...item, subtotal: BigInt(item.단가) * BigInt(item.수량) }))
-  const total = lines.reduce((sum, line) => sum + line.subtotal, 0n)
+  const isInvoice = record.type === invoiceSchema.type_name
+  const hasAmounts = isEstimate || isInvoice
+  const schema = isProject ? projectSchema : isEstimate ? estimateSchema : isInvoice ? invoiceSchema : workOrderSchema
+  const typeLabel = isProject ? t.projectOverview : isEstimate ? t.estimate : isInvoice ? t.invoice : t.workOrder
+  const title = String(isProject ? fields.이름 : hasAmounts ? fields.건명 : fields.제목)
+  const Icon = isProject ? FileText : isEstimate ? Calculator : isInvoice ? Receipt : ClipboardList
+  const { lines, total } = amounts(hasAmounts ? fields.항목 as EstimateItem[] : [])
   const expired = isEstimate && fields.상태 !== '승인' && String(fields.유효기한) < localDate()
+  const overdue = isInvoice && fields.상태 !== '입금완료' && String(fields.입금기한) < localDate()
+  const referenceLabel = estimate ? estimateLabel(estimate) : t.missingReference
   return (
-    <article className={`document-card ${isProject ? 'saved-project-overview' : isEstimate ? 'saved-estimate' : 'saved-work-order'}`} aria-labelledby={id}>
+    <article className={`document-card ${isProject ? 'saved-project-overview' : isEstimate ? 'saved-estimate' : isInvoice ? 'saved-invoice' : 'saved-work-order'}`} aria-labelledby={id}>
       <header className="doc-header">
         <div className="doc-type">
           <span><Icon aria-hidden="true" /></span>
@@ -177,30 +218,34 @@ export function StoredDocumentCard({ record, t, onViewChange }: {
           <span className="status-stamp"><FileCheck aria-hidden="true" />{t.passed}</span>
         </div>
         {expired && <p className="estimate-expired">{t.expired}</p>}
+        {overdue && <p className="invoice-overdue">{t.overdue}</p>}
         {dataView ? (
           <table className="work-data" aria-labelledby={id} lang="ko">
             <tbody>
               {schema.fields.map(({ name }) => (
                 <tr key={name}>
                   <th scope="row">{name}</th>
-                  <td>{isEstimate && name === '항목' ? (
+                  <td>{hasAmounts && name === '항목' ? (
                     <ul>{lines.map((line, index) => <li key={index}>{line.품목}: {yen.format(line.단가)} × {line.수량}</li>)}</ul>
-                  ) : Array.isArray(fields[name]) ? fields[name].join(', ') : String(fields[name] ?? '—')}</td>
+                  ) : isInvoice && name === '근거견적' ? referenceLabel
+                    : Array.isArray(fields[name]) ? fields[name].join(', ') : String(fields[name] ?? '—')}</td>
                 </tr>
               ))}
             </tbody>
-            {isEstimate && <tfoot><tr><th scope="row">합계 <span className="calculate-badge">{t.computedValue}</span></th>
+            {hasAmounts && <tfoot><tr><th scope="row">합계 <span className="calculate-badge">{t.computedValue}</span></th>
               <td>{yen.format(total)}</td></tr></tfoot>}
           </table>
-        ) : isEstimate ? (
+        ) : hasAmounts ? (
           <div className="work-letter estimate-letter" lang="ko">
             <p>{String(fields.거래처)} 님</p>
-            <p>{title}에 대한 견적입니다.</p>
+            <p>{title}에 대한 {isInvoice ? '청구' : '견적'}입니다.</p>
             <ul>{lines.map((line, index) => (
               <li key={index}>{line.품목}: {yen.format(line.단가)} × {line.수량} = {yen.format(line.subtotal)}</li>
             ))}</ul>
             <p>합계: <strong>{yen.format(total)}</strong> <span className="calculate-badge">{t.calculated}</span></p>
-            <p>{`유효기한: ${fields.유효기한}\n담당: ${fields.담당}`}</p>
+            <p>{isInvoice
+              ? `청구일: ${fields.청구일}\n입금기한: ${fields.입금기한}\n근거 견적: ${referenceLabel}\n담당: ${fields.담당}`
+              : `유효기한: ${fields.유효기한}\n담당: ${fields.담당}`}</p>
           </div>
         ) : isProject ? <ProjectOverview fields={fields} /> : (
           <p className="work-letter" lang="ko">{`${fields.담당} 담당자님
@@ -219,6 +264,15 @@ export function StoredDocumentCard({ record, t, onViewChange }: {
 }
 
 const yen = new Intl.NumberFormat('en-JP', { style: 'currency', currency: 'JPY', maximumFractionDigits: 0 })
+
+function amounts(items: EstimateItem[]) {
+  const lines = items.map(item => ({ ...item, subtotal: BigInt(item.단가) * BigInt(item.수량) }))
+  return { lines, total: lines.reduce((sum, line) => sum + line.subtotal, 0n) }
+}
+
+function estimateLabel(estimate: DocumentRecord) {
+  return `${estimate.fields.건명} · ${estimate.fields.거래처}`
+}
 
 function localDate() {
   const now = new Date()

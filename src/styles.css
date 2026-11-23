@@ -154,10 +154,13 @@ svg{width:20px;height:20px;stroke-width:1.8}
   .type-chip input:checked + span::before { content: '◉'; }
   .type-chip input:focus-visible + span { outline: 2px solid currentColor; outline-offset: 2px; }
 }
-.estimate-expired { color: var(--ask); }
-.estimate-letter ul, .saved-estimate .work-data ul { list-style: disc; padding-inline-start: 1.25em; }
-.saved-estimate .work-data td { overflow-wrap: anywhere; }
-.saved-estimate .work-data tfoot { border-top: 2px solid var(--border); }
+.estimate-expired, .invoice-overdue { color: var(--ask); }
+.estimate-letter ul, :is(.saved-estimate, .saved-invoice) .work-data ul { list-style: disc; padding-inline-start: 1.25em; }
+:is(.saved-estimate, .saved-invoice) .work-data td { overflow-wrap: anywhere; }
+:is(.saved-estimate, .saved-invoice) .work-data tfoot { border-top: 2px solid var(--border); }
+.estimate-choices { min-inline-size: 0; }
+.estimate-choices ul { display: grid; gap: 6px; margin-block: 8px; }
+.estimate-choices li button { height: auto; min-height: 2.25rem; max-width: 100%; white-space: normal; text-align: start; }
 .ask-card{border:1px solid var(--ask);border-radius:10px;background:var(--ask-surface);padding:18px}.ask-heading{display:flex;gap:12px;color:var(--ask)}.ask-heading>svg{flex:none;margin-top:2px}
 .ask-heading h3{margin:0;font-size:16px}.ask-heading p{margin:3px 0 0;color:var(--foreground);font-size:13px}.ask-options{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px;padding-left:32px}
 .ask-options button{min-height:38px;border:1px solid var(--ask);border-radius:999px;background:var(--card);padding:6px 12px;cursor:pointer}.ask-options button span{margin-right:7px;color:var(--ask);font-size:11px;font-weight:600}
