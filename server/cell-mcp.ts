@@ -1,0 +1,131 @@
+import { Server } from '@modelcontextprotocol/sdk/server/index.js'
+import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
+import { CallToolRequestSchema, ErrorCode, ListToolsRequestSchema, McpError, type Tool } from '@modelcontextprotocol/sdk/types.js'
+import { draftSchemas, type FieldIssue } from '../src/core/validator'
+import { fieldIssues, isRecord, readTypedDocuments, referenceIssues } from './cell-documents'
+import { proposeDraft } from './cell-drafts'
+import { findCell, openCell, type CellDatabase, type CellEnv } from './cell-storage'
+import { authenticateCellToken } from './cell-tokens'
+
+const docId = { type: 'string', pattern: '^[a-zA-Z0-9_-]{1,128}$' }
+const moneyItem = {
+  type: 'object',
+  properties: {
+    품목: { type: 'string', minLength: 1, maxLength: 40 },
+    단가: { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
+    수량: { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER },
+  },
+  required: ['품목', '단가', '수량'],
+  additionalProperties: false,
+}
+
+function fieldSchema(field: FieldIssue['field']) {
+  switch (field.type) {
+    case 'status': return { type: 'string', enum: field.values }
+    case 'date': return { type: 'string', format: 'date', pattern: '^\\d{4}-\\d{2}-\\d{2}$' }
+    case 'ref': return { type: 'string', pattern: '^doc:[^\\s:]+$' }
+    case 'items': return { type: 'array', minItems: 1, items: moneyItem }
+    case 'list': return { type: 'array', minItems: 1, items: { type: 'string', minLength: 1 } }
+    case 'word': return { type: 'string', minLength: 1, maxLength: 40 }
+    default: return { type: 'string', minLength: 1 }
+  }
+}
+
+function defineTools() {
+  const registry = new Map<string, { tool: Tool; type: string; action: 'read' | 'validate' | 'propose' }>()
+  for (const [key, schema] of Object.entries(draftSchemas)) {
+    const prefix = key.replace(/[A-Z]/g, letter => '_' + letter.toLowerCase())
+    const fields = {
+      type: 'object',
+      properties: Object.fromEntries(schema.fields.map(field => [field.name, fieldSchema(field)])),
+      required: schema.fields.filter(field => field.required).map(field => field.name),
+      additionalProperties: false,
+    }
+    for (const action of ['read', 'validate', 'propose'] as const) {
+      const name = `${prefix}_${action}`
+      const description = action === 'read' ? `Read confirmed ${schema.type_name} documents by ID or as a paginated list.`
+        : action === 'validate' ? `Check ${schema.type_name} fields and references without saving.`
+        : `Submit a ${schema.type_name} draft for a human to confirm.`
+      registry.set(name, { type: schema.type_name, action, tool: {
+        name, description,
+        annotations: { readOnlyHint: action !== 'propose', destructiveHint: false },
+        inputSchema: action === 'read' ? {
+          type: 'object',
+          properties: { id: docId, after: docId, limit: { type: 'integer', minimum: 1, maximum: 100 } },
+          additionalProperties: false,
+        } : { type: 'object', properties: { fields }, required: ['fields'], additionalProperties: false },
+      } })
+    }
+  }
+  return registry
+}
+
+const tools = defineTools()
+const structured = (value: Record<string, unknown>) => ({
+  content: [{ type: 'text' as const, text: JSON.stringify(value) }],
+  structuredContent: value,
+})
+
+function addTools(server: Server, cell: CellDatabase, source: string) {
+  server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: [...tools.values()].map(({ tool }) => tool) }))
+  server.setRequestHandler(CallToolRequestSchema, async request => {
+    const entry = tools.get(request.params.name)
+    if (!entry) throw new McpError(ErrorCode.InvalidParams, 'Unknown tool')
+    const { type, action } = entry
+    const args = request.params.arguments ?? {}
+    if (action === 'read') {
+      const { id, after, limit } = args
+      const validId = (value: unknown): value is string => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(value)
+      if (Object.keys(args).some(key => !['id', 'after', 'limit'].includes(key))
+        || (id !== undefined && !validId(id)) || (after !== undefined && !validId(after))
+        || (limit !== undefined && (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1 || limit > 100))) {
+        throw new McpError(ErrorCode.InvalidParams, 'Invalid document lookup')
+      }
+      return structured(await readTypedDocuments(cell, type, id, after, limit))
+    }
+
+    const fields = args.fields
+    const issues = fieldIssues(type, fields)
+    if (!issues.length && isRecord(fields)) issues.push(...await referenceIssues(cell, type, fields))
+    if (issues.length || !isRecord(fields)) return structured({ valid: false, issues })
+    if (action === 'validate') return structured({ valid: true, issues: [] })
+    return structured({ valid: true, issues: [], draftId: await proposeDraft(cell, type, fields, source) })
+  })
+}
+
+const maxRequestSize = 128 * 1024
+const json = (message: string, status: number, extra?: Record<string, string>) =>
+  Response.json({ message }, { status, headers: { 'Cache-Control': 'no-store', ...extra } })
+
+export async function serveCellMcp({ request, env }: { request: Request; env: CellEnv }) {
+  if (request.method !== 'POST') return json('Method not allowed', 405, { Allow: 'POST' })
+  const origin = request.headers.get('Origin')
+  if (origin && (!env.BETTER_AUTH_URL || origin !== new URL(env.BETTER_AUTH_URL).origin)) {
+    return json('Origin not allowed', 403)
+  }
+  try {
+    const token = await authenticateCellToken(env, request.headers.get('Authorization'))
+    if (!token) return json('Valid cell token required', 401, { 'WWW-Authenticate': 'Bearer' })
+    const entry = await findCell(env, token.userId)
+    if (!entry) return json('Cell not found', 403)
+    if (Number(request.headers.get('Content-Length')) > maxRequestSize) return json('Request too large', 413)
+    // The SDK performs protocol parsing and response negotiation.
+    const raw = await request.arrayBuffer()
+    if (raw.byteLength > maxRequestSize) return json('Request too large', 413)
+    const boundedRequest = new Request(request.url, { method: 'POST', headers: request.headers, body: raw })
+    const server = new Server({ name: 'kata-cell', version: '1.0.0' }, { capabilities: { tools: {} } })
+    addTools(server, openCell(env, entry.cellDbId), token.name)
+    const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })
+    await server.connect(transport)
+    try {
+      const response = await transport.handleRequest(boundedRequest)
+      const headers = new Headers(response.headers)
+      headers.set('Cache-Control', 'no-store')
+      return new Response(response.body, { status: response.status, headers })
+    } finally {
+      await server.close()
+    }
+  } catch {
+    return json('Cell service unavailable', 503)
+  }
+}

@@ -3,6 +3,7 @@ import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useRef, use
 import { Button } from '@/components/ui/button'
 import { AccountSettings, AuthForm, accountLabels } from './components/account'
 import { CellSyncCard, cellLabels } from './components/cell-sync'
+import { CellTokens, DraftInbox } from './components/cell-management'
 import { authClient, type AuthSession } from './lib/auth-client'
 import { StoredDocumentCard, WorkOrderQuestions, workOrderLabels } from './components/work-order'
 import { firstExample, guideLabels, guideStateKey, secondExample, WorkOrderGuide, type Guide } from './components/work-order-guide'
@@ -411,7 +412,8 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
     <dialog id="mobile-navigation" className="mobile-nav" ref={navRef} aria-label={t.menu} onClick={(event) => { if (event.target === event.currentTarget) event.currentTarget.close() }}><div><Button variant="ghost" size="icon" aria-label={t.close} className="drawer-close" onClick={() => navRef.current?.close()}><X aria-hidden="true" /></Button><SidebarContent {...recentProps} t={t} onNew={newDocument} onDocument={addDocument} onSettings={openSettings} onNavigate={() => navRef.current?.close()} /></div></dialog>
     <main className="chat-main">
       <header className="app-header"><div><Button variant="ghost" size="icon" aria-label={t.menu} aria-expanded={!collapsed} className="desktop-menu" onClick={() => setCollapsed((value) => !value)}><Menu aria-hidden="true" /></Button><Button variant="ghost" size="icon" aria-label={t.menu} aria-controls="mobile-navigation" className="mobile-menu" onClick={() => navRef.current?.showModal()}><Menu aria-hidden="true" /></Button><div><p>{t.workspace}</p><span>LOCAL CELL / 9 TYPES</span></div></div><Button variant="ghost" size="icon" aria-label={t.search}><Search aria-hidden="true" /></Button></header>
-      {accountId && <CellSyncCard sync={cellSync} locale={locale} />}
+      {accountId && <CellSyncCard sync={cellSync} locale={locale} actions={cellSync.state.exists
+        ? <DraftInbox accountId={accountId} locale={locale} onConfirm={cellSync.sync} /> : undefined} />}
       <div className="conversation"><section className="conversation-intro"><p className="eyebrow">CONCISE · FAST · ACCURATE</p><h1>{t.greeting}</h1><div className="prompt-row"><button onClick={() => submitText(t.promptWork, 'workOrder', 'workOrder')} type="button"><ClipboardList aria-hidden="true" />{t.promptWork}</button><button onClick={() => submitText(t.promptEstimate, 'workOrder', 'estimate')} type="button"><Calculator aria-hidden="true" />{t.promptEstimate}</button><button onClick={() => submitText(t.promptInvoice, 'workOrder', 'invoice')} type="button"><Receipt aria-hidden="true" />{t.promptInvoice}</button></div></section>
         <div className="message-list">
           {seedInvalid && <p role="status">{t.seedInvalid}</p>}
@@ -453,7 +455,10 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
         <form className="composer" onSubmit={(event) => { event.preventDefault(); submitText() }}><Button type="button" variant="ghost" size="icon" aria-label={t.attach}><Plus aria-hidden="true" /></Button><label className="sr-only" htmlFor="message-input">{t.message}</label><textarea ref={textareaRef} id="message-input" name="message" rows={1} value={draft} placeholder={t.message} onChange={(event) => setDraft(event.target.value)} onKeyDown={handleKey} /><Button type="button" variant="ghost" size="icon" aria-label={t.voice}><Mic aria-hidden="true" /></Button><Button type="submit" size="icon" aria-label={t.send} disabled={!draft.trim()}><ArrowUp aria-hidden="true" /></Button></form><p>Enter to send · Shift + Enter for new line</p></div>
     </main>
     <SettingsDialog dialogRef={settingsRef} locale={locale} theme={theme} onLocale={setLocale} onTheme={setTheme} t={t} onClose={() => setSettingsOpen(false)}
-      account={settingsOpen ? <AccountSettings session={session} locale={locale} onSignedIn={onSignedIn} /> : null} />
+      account={settingsOpen ? <>
+        <AccountSettings session={session} locale={locale} onSignedIn={onSignedIn} />
+        {accountId && cellSync.state.exists && <CellTokens accountId={accountId} locale={locale} />}
+      </> : null} />
   </div>
 }
 

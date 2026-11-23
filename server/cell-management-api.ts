@@ -1,0 +1,65 @@
+import { createAuth } from './auth'
+import { isRecord } from './cell-documents'
+import { confirmDraft, discardDraft, listDrafts } from './cell-drafts'
+import { findCell, openCell, type CellEnv } from './cell-storage'
+import { createCellToken, listCellTokens, revokeCellToken } from './cell-tokens'
+
+const reply = (body: unknown, status = 200) =>
+  Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } })
+
+export function cellManagementApi(resource: 'tokens' | 'drafts') {
+  return async ({ request, env }: { request: Request; env: CellEnv }) => {
+    const { method } = request
+    if (method !== 'GET' && method !== 'POST' && method !== 'DELETE') {
+      return reply({ message: 'Method not allowed' }, 405)
+    }
+    try {
+      const auth = createAuth(env)
+      if (!auth) return reply({ message: 'Authentication unavailable' }, 503)
+      if (method !== 'GET' && request.headers.get('Origin') !== new URL(env.BETTER_AUTH_URL!).origin) {
+        return reply({ message: 'Origin not allowed' }, 403)
+      }
+      const session = await auth.api.getSession({ headers: request.headers, query: { disableRefresh: true } })
+      if (!session) return reply({ message: 'Sign in required' }, 401)
+      const userId = session.user.id
+      const expectedUser = request.headers.get('X-Kata-User')
+      if (expectedUser !== null && expectedUser !== userId) return reply({ message: 'Account changed' }, 409)
+      const entry = await findCell(env, userId)
+      if (!entry) return reply({ message: 'Start your cell first' }, 409)
+      const raw = method === 'GET' ? '' : await request.text()
+      if (raw.length > 2048) return reply({ message: 'Request too large' }, 413)
+      let data: unknown
+      try { data = raw ? JSON.parse(raw) : {} } catch { return reply({ message: 'Invalid JSON' }, 400) }
+      if (!isRecord(data)) return reply({ message: 'Expected an object' }, 400)
+      if (resource === 'tokens') {
+        if (method === 'GET') return reply({ tokens: await listCellTokens(env, userId) })
+        if (method === 'POST') {
+          const name = typeof data.name === 'string' ? data.name.trim() : ''
+          if (!name || [...name].length > 80 || /[\u0000-\u001f\u007f]/.test(name)) {
+            return reply({ message: 'Enter a token name of 1–80 characters' }, 400)
+          }
+          return reply({ token: await createCellToken(env, userId, name) }, 201)
+        }
+      }
+      const { id } = data
+      if (resource === 'drafts' && method === 'GET') return reply({ drafts: await listDrafts(openCell(env, entry.cellDbId)) })
+      if (typeof id !== 'string' || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id)) {
+        return reply({ message: 'Invalid ID' }, 400)
+      }
+      if (resource === 'tokens') {
+        return await revokeCellToken(env, userId, id) ? reply({ revoked: true }) : reply({ message: 'Active token not found' }, 404)
+      }
+      const db = openCell(env, entry.cellDbId)
+      if (method === 'DELETE') {
+        return await discardDraft(db, id) ? reply({ discarded: true }) : reply({ message: 'Draft not found' }, 404)
+      }
+      const result = await confirmDraft(db, id)
+      if (result.outcome === 'missing') return reply({ message: 'Draft not found' }, 404)
+      if (result.outcome === 'invalid') return reply({ message: result.reason }, 422)
+      return reply({ document: result.document })
+    } catch (error) {
+      console.error('Cell management failed', resource, error instanceof Error ? error.name : 'unknown')
+      return reply({ message: 'Cell unavailable. Try again later.' }, 503)
+    }
+  }
+}

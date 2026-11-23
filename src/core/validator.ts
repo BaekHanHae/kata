@@ -30,6 +30,7 @@ export type FieldIssue = {
 function validateItems(value: unknown[]): ItemIssue[] {
   return value.flatMap((item, index): ItemIssue[] => {
     if (!item || typeof item !== 'object' || Array.isArray(item)) return [{ index, part: 'format' }]
+    if (Object.keys(item).some(key => !['품목', '단가', '수량'].includes(key))) return [{ index, part: 'format' }]
     const { 품목, 단가, 수량 } = item as Partial<EstimateItem>
     const issues: ItemIssue[] = []
     if (typeof 품목 !== 'string' || !품목.trim() || [...품목.trim()].length > 40) issues.push({ index, part: '품목' })
@@ -62,7 +63,7 @@ export function validate(fields: readonly Field[], candidates: Candidates): Fiel
       continue
     }
     if (field.type === 'items') {
-      const items = validateItems(Array.isArray(value) ? value : [value])
+      const items = Array.isArray(value) ? validateItems(value) : [{ index: 0, part: 'format' as const }]
       if (items.length) issues.push({ field, code: 'type', items })
       continue
     }

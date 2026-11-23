@@ -15,6 +15,13 @@
       "when": 1795447040764,
       "tag": "0001_cells",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1795451311257,
+      "tag": "0002_api_tokens",
+      "breakpoints": true
     }
   ]
 }

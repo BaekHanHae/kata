@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import type { useCellSync } from '../core/cell-sync'
 import { Button } from './ui/button'
 
@@ -31,9 +32,10 @@ export const cellLabels = {
   },
 }
 
-export function CellSyncCard({ sync, locale }: {
+export function CellSyncCard({ sync, locale, actions }: {
   sync: ReturnType<typeof useCellSync>
   locale: keyof typeof cellLabels
+  actions?: ReactNode
 }) {
   const { state } = sync
   const t = cellLabels[locale]
@@ -49,12 +51,15 @@ export function CellSyncCard({ sync, locale }: {
           {!state.busy && !state.failed && !!report?.conflicts && <> {t.serverWins}</>}
         </p>
       </div>
-      {(state.exists !== undefined || state.failed) && (
-        <Button type="button" variant="outline" disabled={state.busy}
-          onClick={state.exists === false ? sync.start : sync.sync}>
-          {state.exists === false ? t.start : t.sync}
-        </Button>
-      )}
+      <div className="cell-actions">
+        {(state.exists !== undefined || state.failed) && (
+          <Button type="button" variant="outline" disabled={state.busy}
+            onClick={state.exists === false ? sync.start : sync.sync}>
+            {state.exists === false ? t.start : t.sync}
+          </Button>
+        )}
+        {actions}
+      </div>
     </section>
   )
 }

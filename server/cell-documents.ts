@@ -20,7 +20,7 @@ export async function pullDocuments(cell: CellDatabase) {
   return rows.map(parseRow)
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
@@ -30,20 +30,63 @@ function isTimestamp(value: unknown): value is string {
   return Number.isFinite(date.getTime()) && date.toISOString() === value
 }
 
-function decode(value: unknown): CloudDocument | string {
+export function decode(value: unknown): CloudDocument | string {
   if (!isRecord(value)) return 'Document must be an object'
   const { id, type, fields, created_at, updated_at } = value
   if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(id)) return 'Invalid document ID'
   if (id === localSeedId) return 'The local project seed cannot be synced'
-  const schema = documentSchemas.find(item => item.type_name === type)
-  if (!schema || typeof type !== 'string') return 'Unsupported document type'
+  if (typeof type !== 'string') return 'Unsupported document type'
   if (!isRecord(fields)) return 'Fields must be an object'
-  if (Object.keys(fields).some(key => !schema.fields.some(field => field.name === key))) return 'Unknown field'
-  const issues = validate(schema.fields, fields)
-  if (issues.length) return issues.map(({ field, code }) => `${field.name} (${code})`).join(', ')
-  if (new TextEncoder().encode(JSON.stringify(fields)).length > maxFieldBytes) return 'Fields exceed 64 KiB'
+  const issues = fieldIssues(type, fields)
+  if (issues.length) return issues.map(({ field, code, message }) => field ? `${field} (${code}): ${message}` : message).join(', ')
   if (!isTimestamp(created_at) || !isTimestamp(updated_at) || updated_at < created_at) return 'Invalid document timestamps'
   return { id, type, fields, created_at, updated_at }
+}
+
+export type DocumentIssue = { field: string | null; code: string; message: string }
+
+export function fieldIssues(type: string, fields: unknown): DocumentIssue[] {
+  const schema = documentSchemas.find(item => item.type_name === type)
+  if (!schema) return [{ field: null, code: 'type', message: 'Unsupported document type' }]
+  if (!isRecord(fields)) return [{ field: null, code: 'type', message: 'Fields must be an object' }]
+  if (new TextEncoder().encode(JSON.stringify(fields)).length > maxFieldBytes) {
+    return [{ field: null, code: 'size', message: 'Fields exceed 64 KiB' }]
+  }
+  const issues: DocumentIssue[] = Object.keys(fields)
+    .filter(key => !schema.fields.some(field => field.name === key))
+    .map(field => ({ field, code: 'unknown', message: 'Unknown field' }))
+  for (const { field, code, items } of validate(schema.fields, fields)) {
+    const message = code === 'required' ? 'This field is required'
+      : code === 'status' ? `Expected one of: ${field.values?.join(', ')}`
+      : code === 'word' ? 'Expected a short phrase of at most 40 characters'
+      : `Expected a valid ${field.type} value`
+    issues.push({ field: field.name, code, message: items?.length
+      ? items.map(item => `Item ${item.index + 1}: invalid ${item.part}`).join('; ') : message })
+  }
+  return issues
+}
+
+export async function referenceIssues(cell: CellDatabase, type: string, fields: CloudDocument['fields']) {
+  const issues: DocumentIssue[] = []
+  for (const ref of documentRefs(type, fields)) {
+    const [target] = await cell.rows(`SELECT type FROM ${cell.table('documents')} WHERE id = ?`, [ref.to])
+    const requiresEstimate = type === invoiceSchema.type_name && ref.field === '근거견적'
+    if (!target || (requiresEstimate && target.type !== estimateSchema.type_name)) {
+      issues.push({ field: ref.field, code: 'reference', message: `referenced ${requiresEstimate ? 'estimate' : 'document'} not found in this cell` })
+    }
+  }
+  return issues
+}
+
+export async function readTypedDocuments(cell: CellDatabase, type: string, id?: string, after?: string, limit = 50) {
+  const table = cell.table('documents')
+  if (id) {
+    const [row] = await cell.rows(`SELECT ${columns} FROM ${table} WHERE type = ? AND id = ?`, [type, id])
+    return { document: row ? parseRow(row) : null }
+  }
+  const rows = await cell.rows(`SELECT ${columns} FROM ${table} WHERE type = ? AND id > ? ORDER BY id LIMIT ?`,
+    [type, after ?? '', String(limit + 1)])
+  return { documents: rows.slice(0, limit).map(parseRow), next: rows.length > limit ? String(rows[limit - 1].id) : null }
 }
 
 function sameDocument(proposed: CloudDocument, stored: CloudDocument) {
@@ -51,30 +94,28 @@ function sameDocument(proposed: CloudDocument, stored: CloudDocument) {
     && proposed.updated_at === stored.updated_at && canonicalFields(proposed.fields) === canonicalFields(stored.fields)
 }
 
-async function insertDocument(cell: CellDatabase, document: CloudDocument): Promise<PushResult> {
+export async function insertDocument(cell: CellDatabase, document: CloudDocument, fromDraft = false): Promise<PushResult> {
   const { id, type, fields, created_at, updated_at } = document
   const documents = cell.table('documents')
   const [existing] = await cell.rows(`SELECT ${columns} FROM ${documents} WHERE id = ?`, [id])
   const compare = (row: Record<string, unknown>): PushResult => sameDocument(document, parseRow(row))
     ? { id, status: 'skipped' }
     : { id, status: 'conflict', reason: 'Cell version retained' }
-  if (existing) return compare(existing)
+  if (existing) return fromDraft ? { id, status: 'conflict', reason: 'Document ID already exists' } : compare(existing)
 
   const refs = documentRefs(type, fields)
-  for (const ref of refs) {
-    const [target] = await cell.rows(`SELECT type FROM ${documents} WHERE id = ?`, [ref.to])
-    const requiresEstimate = type === invoiceSchema.type_name && ref.field === '근거견적'
-    if (!target || (requiresEstimate && target.type !== estimateSchema.type_name)) {
-      return { id, status: 'rejected', reason: `${ref.field}: referenced ${requiresEstimate ? 'estimate' : 'document'} not found in this cell` }
-    }
-  }
+  const issues = await referenceIssues(cell, type, fields)
+  if (issues.length) return { id, status: 'rejected', reason: issues.map(issue => `${issue.field}: ${issue.message}`).join(', ') }
 
   const encoded = canonicalFields(fields)
   const version = documentSchemas.find(schema => schema.type_name === type)!.type_version
+  const drafts = cell.table('drafts')
+  const values = [id, type, String(version), encoded, created_at, updated_at]
+  const valueSql = fromDraft ? `SELECT ?, ?, ?, ?, ?, ? FROM ${drafts} WHERE id = ?` : 'VALUES (?, ?, ?, ?, ?, ?)'
   const [insert, selected] = await cell.batch([
     {
-      sql: `INSERT INTO ${documents} (id, type, type_version, fields, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`,
-      params: [id, type, String(version), encoded, created_at, updated_at],
+      sql: `INSERT INTO ${documents} (id, type, type_version, fields, created_at, updated_at) ${valueSql} ON CONFLICT(id) DO NOTHING`,
+      params: fromDraft ? [...values, id] : values,
     },
     { sql: `SELECT ${columns} FROM ${documents} WHERE id = ?`, params: [id] },
     ...refs.map(({ field, to }) => ({
@@ -83,9 +124,16 @@ async function insertDocument(cell: CellDatabase, document: CloudDocument): Prom
         ON CONFLICT(from_doc, field) DO NOTHING`,
       params: [field, to, id, type, encoded, created_at, updated_at],
     })),
+    ...(fromDraft ? [{
+      sql: `DELETE FROM ${drafts} WHERE id = ? AND EXISTS (
+        SELECT 1 FROM ${documents} WHERE id = ? AND type = ? AND fields = ? AND created_at = ? AND updated_at = ?
+      )`,
+      params: [id, id, type, encoded, created_at, updated_at],
+    }] : []),
   ])
   if (insert.meta?.changes) return { id, status: 'inserted' }
   const row = selected.results?.[0]
+  if (fromDraft && !row) return { id, status: 'rejected', reason: 'Draft is no longer pending' }
   if (!row) throw new Error('Cell did not return the saved document')
   return compare(row)
 }
