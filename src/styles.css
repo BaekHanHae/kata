@@ -48,22 +48,37 @@ svg{width:20px;height:20px;stroke-width:1.8}
 .wordmark strong{font-size:clamp(42px,5vw,68px);font-weight:700;letter-spacing:.12em}
 .wordmark span{margin-top:10px;font-family:var(--font-mono);font-size:10px;font-weight:600;letter-spacing:.2em}
 .wordmark.compact strong{font-size:24px;letter-spacing:.1em}.wordmark.compact span{margin-top:5px;font-size:6px}
-.login-copy{position:relative;z-index:1;max-width:660px}.login-copy .eyebrow{color:#b7bbc1}
-.login-copy h1{max-width:650px;margin:18px 0 22px;font-size:clamp(44px,6vw,84px);font-weight:500;letter-spacing:-.045em;line-height:.98}
-.login-copy>p:last-child{max-width:470px;color:#c8cbd0;font-size:17px}
-.login-index{position:relative;z-index:1;margin:0;color:#9da1a7;font-family:var(--font-mono);font-size:12px;letter-spacing:.16em}
-.pin-panel{display:flex;min-height:100dvh;flex-direction:column;justify-content:center;padding:clamp(32px,8vw,120px);background:var(--background)}
-.pin-panel form{width:min(100%,430px)}.step-label{color:var(--primary)}
-.pin-panel h2{margin:14px 0 8px;font-size:clamp(32px,4vw,48px);font-weight:600;letter-spacing:-.035em}
-.pin-help{min-height:46px;margin:0 0 38px;color:var(--muted-foreground)}
-.pin-panel label{display:block;margin-bottom:10px;font-size:13px;font-weight:600}
-.pin-panel input{width:100%;min-height:68px;border:1px solid var(--input);border-radius:8px;background:var(--background);color:var(--foreground);font-family:var(--font-mono);font-size:26px;font-variant-numeric:tabular-nums;letter-spacing:1.15em;padding:12px 8px 12px 26px}
-.pin-panel input:focus{border-color:var(--primary)}
-.pin-progress{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin:12px 0 34px}
-.pin-progress span{height:2px;background:var(--border);transition:background .18s}.pin-progress span.filled{background:var(--primary)}
-.enter-button{width:100%;min-height:52px;justify-content:space-between;padding-inline:18px}.enter-button svg{width:18px;height:18px}
-.local-note{display:flex;align-items:center;gap:8px;margin:42px 0 0;color:var(--muted-foreground);font-family:var(--font-mono);font-size:11px}
-.local-note svg{width:15px;height:15px;color:var(--pass)}
+.account-panel {
+  display: flex;
+  min-height: 100dvh;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 12px;
+  padding: clamp(24px, 7vw, 92px);
+}
+.account-panel h1 { margin: 0 0 8px; font-size: clamp(28px, 4vw, 42px); font-weight: 600; }
+.account-controls, .account-form { display: grid; gap: 8px; width: min(100%, 430px); }
+.account-controls p { margin: 0; overflow-wrap: anywhere; }
+.account-controls [role="alert"] { color: var(--destructive); }
+.account-form label { font-weight: 600; }
+.account-form input {
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid var(--input);
+  border-radius: 8px;
+  background: var(--background);
+  color: var(--foreground);
+  font-size: 1rem;
+}
+.account-form button { margin-top: 6px; }
+.account-settings { display: grid; gap: 8px; border-top: 1px solid var(--border); padding-top: 12px; }
+.account-settings h3, .account-settings h4 { margin: 0; font-weight: 600; }
+.session-list { display: grid; gap: 8px; padding: 0; list-style: none; }
+.session-list li { display: grid; gap: 4px; padding: 10px; border: 1px solid var(--border); border-radius: 8px; }
+.session-list button { justify-self: start; }
+
 
 /* Shell */
 .app-shell{display:grid;width:100%;min-height:100dvh;grid-template-columns:280px minmax(0,1fr);background:var(--background);transition:grid-template-columns .2s ease}
@@ -185,8 +200,8 @@ dialog{color:var(--foreground)}.settings-dialog{width:100%;max-width:none;height
 .theme-options input:checked+.theme-swatch{border:2px solid var(--primary)}.theme-options strong{font-size:12px;font-weight:500;text-align:center}.settings-sheet>button{width:100%}
 
 @media(max-width:860px){
-  .login-shell{grid-template-columns:1fr}.login-panel{min-height:42dvh;padding:28px}.login-panel::after{right:-8%;bottom:-60%;width:75vw}.login-copy{margin-top:70px}.login-copy h1{font-size:clamp(40px,11vw,64px)}.login-copy>p:last-child,.login-index{display:none}
-  .pin-panel{min-height:58dvh;justify-content:flex-start;padding:42px 28px}.pin-panel form{margin-inline:auto}
+  .login-shell{grid-template-columns:1fr;grid-template-rows:auto 1fr}.login-panel{min-height:0;padding:28px}.login-panel::after{right:-8%;bottom:-60%;width:75vw}
+  .account-panel{min-height:0;justify-content:flex-start;padding:28px}
   .app-shell,.app-shell.sidebar-collapsed{display:block}.desktop-sidebar,.desktop-menu{display:none}.mobile-menu{display:inline-flex}
   .mobile-nav{width:100%;max-width:none;height:100%;max-height:none;margin:0;border:0;background:transparent;padding:0}.mobile-nav[open]{display:block}
   .mobile-nav>div{position:relative;width:min(320px,86dvw);height:100%;background:var(--sidebar)}.mobile-nav .drawer-close{position:absolute;z-index:2;top:14px;right:12px}.mobile-nav .sidebar-inner{width:100%}

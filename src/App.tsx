@@ -1,6 +1,8 @@
 import { ArrowUp, BookOpen, Braces, Calculator, ClipboardList, FileCheck, FileText, Link, Menu, Mic, Plus, Receipt, Search, Settings, Stamp, X } from 'lucide-react'
-import { type FormEvent, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react'
+import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { AccountSettings, AuthForm, accountLabels } from './components/account'
+import { authClient, type AuthSession } from './lib/auth-client'
 import { StoredDocumentCard, WorkOrderQuestions, workOrderLabels } from './components/work-order'
 import { firstExample, guideLabels, guideStateKey, secondExample, WorkOrderGuide, type Guide } from './components/work-order-guide'
 import { ruleBasedCodec } from './core/codec'
@@ -34,7 +36,6 @@ function draftFields({ fields, estimate }: DraftMessage): Candidates {
 
 const copy = {
   en: {
-    pinLabel: '6-digit access PIN', pinHelp: 'Enter any six digits to open this test workspace.', enter: 'Enter workspace',
     menu: 'Menu', close: 'Close menu', newDocument: 'New document', documentTypes: 'Document types', recent: 'Recent',
     workOrder: 'Work order', estimate: 'Estimate', invoice: 'Invoice', approval: 'Approval', settings: 'Settings',
     projectOverview: 'Project overview', seedInvalid: 'Project overview failed validation and was skipped.',
@@ -51,7 +52,6 @@ const copy = {
     empty: 'Start with one concise instruction.', unrecognized: 'I can turn this into a document. Choose a type to continue.',
   },
   ko: {
-    pinLabel: '6자리 접속 PIN', pinHelp: '테스트 작업 공간을 열려면 숫자 여섯 자리를 입력하세요.', enter: '작업 공간 열기',
     menu: '메뉴', close: '메뉴 닫기', newDocument: '새 문서', documentTypes: '문서 타입', recent: '최근 문서',
     workOrder: '작업지시', estimate: '견적서', invoice: '청구서', approval: '결재', settings: '설정',
     projectOverview: '프로젝트 개요', seedInvalid: '프로젝트 개요가 검사를 통과하지 못해 저장하지 않았습니다.',
@@ -68,7 +68,6 @@ const copy = {
     empty: '간결한 지시 하나로 시작하세요.', unrecognized: '문서로 바꿀 수 있습니다. 계속할 타입을 고르세요.',
   },
   ja: {
-    pinLabel: '6桁のアクセスPIN', pinHelp: 'テスト用ワークスペースを開くには、任意の6桁を入力してください。', enter: 'ワークスペースを開く',
     menu: 'メニュー', close: 'メニューを閉じる', newDocument: '新規文書', documentTypes: '文書タイプ', recent: '最近の文書',
     workOrder: '作業指示', estimate: '見積書', invoice: '請求書', approval: '承認', settings: '設定',
     projectOverview: 'プロジェクト概要', seedInvalid: 'プロジェクト概要の検証に失敗したため、保存されませんでした。',
@@ -119,34 +118,23 @@ function Wordmark({ compact = false }: { compact?: boolean }) {
   return <div className={compact ? 'wordmark compact' : 'wordmark'}><strong>KATA</strong><span>CONCISE. FAST. ACCURATE.</span></div>
 }
 
-function Login({ onEnter }: { onEnter: () => void }) {
-  const t = copy.en
-  const [pin, setPin] = useState('')
-  const submit = (event: FormEvent) => { event.preventDefault(); if (pin.length === 6) onEnter() }
+function AccountEntry({ locale, pending, onEnter }: { locale: Locale; pending: boolean; onEnter: () => void }) {
+  const t = accountLabels[locale]
+  const [showForm, setShowForm] = useState(() => new URLSearchParams(location.search).has('auth-error'))
+  const [oauthError, setOauthError] = useState(showForm)
   return (
-    <main className="login-shell">
-      <section className="login-panel" aria-labelledby="login-title">
+    <main className="login-shell" lang={locale}>
+      <section className="login-panel" aria-label="KATA">
         <Wordmark />
-        <div className="login-copy">
-          <p className="eyebrow">STRUCTURED DOCUMENT OFFICE</p>
-          <h1 id="login-title">Clarity starts<br />with structure.</h1>
-          <p>One precise workspace for typed documents, decisions, and handoffs.</p>
-        </div>
-        <p className="login-index">01 / VIEW</p>
       </section>
-      <section className="pin-panel">
-        <form onSubmit={submit} aria-labelledby="pin-heading">
-          <p className="step-label">ACCESS / 001</p>
-          <h2 id="pin-heading">Enter KATA</h2>
-          <p className="pin-help" id="pin-help">{t.pinHelp}</p>
-          <label htmlFor="access-pin">{t.pinLabel}</label>
-          <input id="access-pin" name="pin" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}"
-            maxLength={6} value={pin} aria-describedby="pin-help"
-            onChange={(event) => setPin(event.target.value.replace(/\D/g, '').slice(0, 6))} />
-          <div className="pin-progress" aria-hidden="true">{Array.from({ length: 6 }, (_, index) => <span key={index} className={index < pin.length ? 'filled' : ''} />)}</div>
-          <Button type="submit" disabled={pin.length !== 6} className="enter-button">{t.enter}<ArrowUp aria-hidden="true" /></Button>
-        </form>
-        <p className="local-note"><FileCheck aria-hidden="true" /> Local test gate · no server check</p>
+      <section className="account-panel" aria-labelledby="account-title">
+        <h1 id="account-title">{t.title}</h1>
+        {pending && <p role="status">{t.loading}</p>}
+        {oauthError && <p role="alert">{t.googlePending}</p>}
+        {showForm ? <AuthForm t={t} onSignedIn={onEnter} /> : (
+          <Button type="button" onClick={() => { setShowForm(true); setOauthError(false) }}>{t.signIn} / {t.signUp}</Button>
+        )}
+        <Button type="button" variant="outline" onClick={onEnter}>{t.guest}</Button>
       </section>
     </main>
   )
@@ -232,22 +220,24 @@ function DocumentCard({ kind, t }: { kind: DocKind; t: Copy }) {
   </article>
 }
 
-function SettingsDialog({ dialogRef, locale, theme, onLocale, onTheme, t }: {
+function SettingsDialog({ dialogRef, locale, theme, onLocale, onTheme, t, account, onClose }: {
   dialogRef: React.RefObject<HTMLDialogElement | null>; locale: Locale; theme: Theme;
-  onLocale: (locale: Locale) => void; onTheme: (theme: Theme) => void; t: Copy
+  onLocale: (locale: Locale) => void; onTheme: (theme: Theme) => void; t: Copy; account: ReactNode; onClose: () => void
 }) {
-  return <dialog className="settings-dialog" ref={dialogRef} aria-labelledby="settings-title" onClick={(event) => { if (event.target === event.currentTarget) event.currentTarget.close() }}>
+  return <dialog className="settings-dialog" ref={dialogRef} onClose={onClose} aria-labelledby="settings-title" onClick={(event) => { if (event.target === event.currentTarget) event.currentTarget.close() }}>
     <div className="settings-sheet"><header><div><p className="eyebrow">KATA / VIEW</p><h2 id="settings-title">{t.preferences}</h2></div><Button type="button" variant="ghost" size="icon" aria-label={t.close} onClick={() => dialogRef.current?.close()}><X aria-hidden="true" /></Button></header>
       <fieldset><legend>{t.language}</legend><div className="segmented">{([['en', t.english], ['ko', t.korean], ['ja', t.japanese]] as const).map(([value, label]) => <label key={value}><input type="radio" name="language" value={value} checked={locale === value} onChange={() => onLocale(value)} /><span>{label}</span></label>)}</div></fieldset>
       <fieldset><legend>{t.theme}</legend><div className="theme-options">{([['light', t.light], ['light dark', t.system], ['dark', t.dark]] as const).map(([value, label]) => <label key={value}><input type="radio" name="theme" value={value} checked={theme === value} onChange={() => onTheme(value)} /><span className={`theme-swatch ${value.replace(' ', '-')}`} aria-hidden="true" /><strong>{label}</strong></label>)}</div></fieldset>
+      {account}
       <Button type="button" onClick={() => dialogRef.current?.close()}>{t.save}</Button>
     </div>
   </dialog>
 }
 
-function Workspace() {
+function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSignedIn: () => void }) {
   const [locale, setLocale] = useState<Locale>(() => (localStorage.getItem('kata-locale') as Locale) || 'en')
   const [theme, setTheme] = useState<Theme>(() => (localStorage.getItem('kata-theme') as Theme) || 'light dark')
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const [messages, setMessages] = useState<Message[]>(initialMessages)
   const [draft, setDraft] = useState('')
   const [draftType, setDraftType] = useState<DraftType>('workOrder')
@@ -264,6 +254,10 @@ function Workspace() {
   const endRef = useRef<HTMLDivElement>(null)
   const t = copy[locale]
   const workCopy = workOrderLabels[locale]
+  const openSettings = () => {
+    settingsRef.current?.showModal()
+    setSettingsOpen(true)
+  }
   useEffect(() => {
     let active = true
     seedProjectOverview().then(valid => {
@@ -396,8 +390,8 @@ function Workspace() {
   }
   const estimates = recent.filter(record => record.type === estimateSchema.type_name)
   return <div className={collapsed ? 'app-shell sidebar-collapsed' : 'app-shell'}>
-    <aside className="desktop-sidebar"><SidebarContent {...recentProps} t={t} onNew={newDocument} onDocument={addDocument} onSettings={() => settingsRef.current?.showModal()} /></aside>
-    <dialog id="mobile-navigation" className="mobile-nav" ref={navRef} aria-label={t.menu} onClick={(event) => { if (event.target === event.currentTarget) event.currentTarget.close() }}><div><Button variant="ghost" size="icon" aria-label={t.close} className="drawer-close" onClick={() => navRef.current?.close()}><X aria-hidden="true" /></Button><SidebarContent {...recentProps} t={t} onNew={newDocument} onDocument={addDocument} onSettings={() => settingsRef.current?.showModal()} onNavigate={() => navRef.current?.close()} /></div></dialog>
+    <aside className="desktop-sidebar"><SidebarContent {...recentProps} t={t} onNew={newDocument} onDocument={addDocument} onSettings={openSettings} /></aside>
+    <dialog id="mobile-navigation" className="mobile-nav" ref={navRef} aria-label={t.menu} onClick={(event) => { if (event.target === event.currentTarget) event.currentTarget.close() }}><div><Button variant="ghost" size="icon" aria-label={t.close} className="drawer-close" onClick={() => navRef.current?.close()}><X aria-hidden="true" /></Button><SidebarContent {...recentProps} t={t} onNew={newDocument} onDocument={addDocument} onSettings={openSettings} onNavigate={() => navRef.current?.close()} /></div></dialog>
     <main className="chat-main">
       <header className="app-header"><div><Button variant="ghost" size="icon" aria-label={t.menu} aria-expanded={!collapsed} className="desktop-menu" onClick={() => setCollapsed((value) => !value)}><Menu aria-hidden="true" /></Button><Button variant="ghost" size="icon" aria-label={t.menu} aria-controls="mobile-navigation" className="mobile-menu" onClick={() => navRef.current?.showModal()}><Menu aria-hidden="true" /></Button><div><p>{t.workspace}</p><span>LOCAL CELL / 9 TYPES</span></div></div><Button variant="ghost" size="icon" aria-label={t.search}><Search aria-hidden="true" /></Button></header>
       <div className="conversation"><section className="conversation-intro"><p className="eyebrow">CONCISE · FAST · ACCURATE</p><h1>{t.greeting}</h1><div className="prompt-row"><button onClick={() => submitText(t.promptWork, 'workOrder', 'workOrder')} type="button"><ClipboardList aria-hidden="true" />{t.promptWork}</button><button onClick={() => submitText(t.promptEstimate, 'workOrder', 'estimate')} type="button"><Calculator aria-hidden="true" />{t.promptEstimate}</button><button onClick={() => submitText(t.promptInvoice, 'workOrder', 'invoice')} type="button"><Receipt aria-hidden="true" />{t.promptInvoice}</button></div></section>
@@ -440,11 +434,18 @@ function Workspace() {
         </fieldset>
         <form className="composer" onSubmit={(event) => { event.preventDefault(); submitText() }}><Button type="button" variant="ghost" size="icon" aria-label={t.attach}><Plus aria-hidden="true" /></Button><label className="sr-only" htmlFor="message-input">{t.message}</label><textarea ref={textareaRef} id="message-input" name="message" rows={1} value={draft} placeholder={t.message} onChange={(event) => setDraft(event.target.value)} onKeyDown={handleKey} /><Button type="button" variant="ghost" size="icon" aria-label={t.voice}><Mic aria-hidden="true" /></Button><Button type="submit" size="icon" aria-label={t.send} disabled={!draft.trim()}><ArrowUp aria-hidden="true" /></Button></form><p>Enter to send · Shift + Enter for new line</p></div>
     </main>
-    <SettingsDialog dialogRef={settingsRef} locale={locale} theme={theme} onLocale={setLocale} onTheme={setTheme} t={t} />
+    <SettingsDialog dialogRef={settingsRef} locale={locale} theme={theme} onLocale={setLocale} onTheme={setTheme} t={t} onClose={() => setSettingsOpen(false)}
+      account={settingsOpen ? <AccountSettings session={session} locale={locale} onSignedIn={onSignedIn} /> : null} />
   </div>
 }
 
 export default function App() {
+  const { data: session, isPending } = authClient.useSession()
   const [entered, setEntered] = useState(false)
-  return entered ? <Workspace /> : <Login onEnter={() => setEntered(true)} />
+  useEffect(() => { if (session) setEntered(true) }, [session])
+
+  const enter = () => setEntered(true)
+  const locale = (localStorage.getItem('kata-locale') as Locale) || 'en'
+  return entered || session ? <Workspace session={session} onSignedIn={enter} />
+    : <AccountEntry locale={locale} pending={isPending} onEnter={enter} />
 }

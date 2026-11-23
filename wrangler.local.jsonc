@@ -1,0 +1,14 @@
+{
+  "name": "kata",
+  "pages_build_output_dir": "./dist",
+  "compatibility_date": "2026-11-23",
+  "compatibility_flags": ["nodejs_compat"],
+  "d1_databases": [
+    {
+      "binding": "ACCOUNTS_DB",
+      "database_name": "kata-accounts",
+      "database_id": "00000000-0000-4000-8000-000000000001",
+      "migrations_dir": "migrations/accounts"
+    }
+  ]
+}

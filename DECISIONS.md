@@ -31,3 +31,25 @@
 - 근거견적 힌트는 건명이나 거래처에 포함된 문서가 하나일 때만 확정한다. 원문으로 일치하는 문서가 없으면 끝의 ‘견적’ 또는 ‘견적서’를 떼고 같은 규칙으로 한 번 더 찾는다.
 - 근거견적 확정 시 선택한 견적서의 항목을 청구서 후보로 사용한다. 명시적으로 입력한 항목은 상속보다 우선한다. IndexedDB에 저장된 청구서의 항목은 이후 견적서 수정과 관계없이 유지된다.
 - 순수 스키마 검사 후 읽기·쓰기 트랜잭션에서 참조 대상의 존재와 타입을 확인하고 청구서를 추가한다. 대상이 사라지거나 타입이 달라지면 근거견적 선택으로 돌아간다. 카드에서는 최근 문서에 있는 대상의 건명과 거래처를 표시한다.
+
+## SHEET-ACCOUNT-1
+
+- Pages Functions의 `/api/auth/*`에서 Better Auth를 실행한다. Drizzle 스키마와 계정 마이그레이션은 `kata-accounts`용이다. 작업 공간은 게스트와 로그인 사용자 모두 기존 IndexedDB를 사용한다.
+- 세션은 30일이며 `get-session`을 호출할 때마다 만료일을 갱신한다. 쿠키는 Secure, HttpOnly, SameSite=Lax이고 쿠키 세션 캐시를 끈다. 브라우저는 포커스를 되찾거나 30초마다 서버 세션을 다시 확인한다.
+- 같은 이메일의 자동 연결에는 Better Auth의 이메일 검증 기본값을 적용한다. 이메일 가입 직후처럼 기존 계정의 이메일이 미검증이면 먼저 이메일로 로그인하고 설정에서 Google 계정을 연결한다. Google OAuth 확인에는 클라이언트 설정이 필요하다.
+
+### 로컬 실행
+
+`.dev.vars.example`을 `.dev.vars`로 복사한 뒤 `BETTER_AUTH_SECRET`을 `openssl rand -hex 32`로 생성한 값으로 채운다. Google 클라이언트 설정이 없으면 해당 값은 비워 둔다. 설정할 때는 로컬 콜백으로 `https://localhost:8788/api/auth/callback/google`을 등록한다.
+
+```sh
+export PATH="$HOME/.nvm/versions/node/v22.23.5/bin:$PATH"
+npm ci
+npm run build
+npx wrangler@4 d1 migrations apply kata-accounts --local --config wrangler.local.jsonc
+npx wrangler@4 pages dev dist --local-protocol https --ip 127.0.0.1 --port 8788 \
+  --compatibility-date 2026-11-23 --compatibility-flags nodejs_compat \
+  --d1 ACCOUNTS_DB=00000000-0000-4000-8000-000000000001
+```
+
+브라우저는 `https://localhost:8788`로 연다. `wrangler.local.jsonc`의 D1 ID는 로컬 전용이며 Pages 개발 서버는 CLI 옵션으로 같은 ID를 사용한다. 운영 설정에는 실제 D1 ID를 `ACCOUNTS_DB`에 연결하고 `BETTER_AUTH_URL`에 운영 HTTPS 주소를 지정한다.
