@@ -126,6 +126,38 @@ svg{width:20px;height:20px;stroke-width:1.8}
 .data-view{max-height:520px;overflow:auto;margin:0;background:light-dark(#1f2124,#101113);color:#f4f4f2;padding:clamp(18px,4vw,30px);font-family:var(--font-mono);font-size:12px;line-height:1.7;tab-size:2}
 
 /* Ask and composer */
+.composer-types {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: min(100%, 860px);
+  margin: 0 auto 8px;
+  padding: 0;
+  border: 0;
+}
+.type-chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid var(--input);
+  border-radius: 999px;
+  cursor: pointer;
+}
+.type-chip input { accent-color: var(--primary); }
+.type-chip:has(input:checked) { border-color: var(--primary); background: var(--accent); }
+@supports not (accent-color: auto) {
+  .type-chip input { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+  .type-chip span::before { content: '○'; margin-inline-end: 6px; }
+  .type-chip input:checked + span::before { content: '◉'; }
+  .type-chip input:focus-visible + span { outline: 2px solid currentColor; outline-offset: 2px; }
+}
+.estimate-expired { color: var(--ask); }
+.estimate-letter ul, .saved-estimate .work-data ul { list-style: disc; padding-inline-start: 1.25em; }
+.saved-estimate .work-data td { overflow-wrap: anywhere; }
+.saved-estimate .work-data tfoot { border-top: 2px solid var(--border); }
 .ask-card{border:1px solid var(--ask);border-radius:10px;background:var(--ask-surface);padding:18px}.ask-heading{display:flex;gap:12px;color:var(--ask)}.ask-heading>svg{flex:none;margin-top:2px}
 .ask-heading h3{margin:0;font-size:16px}.ask-heading p{margin:3px 0 0;color:var(--foreground);font-size:13px}.ask-options{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px;padding-left:32px}
 .ask-options button{min-height:38px;border:1px solid var(--ask);border-radius:999px;background:var(--card);padding:6px 12px;cursor:pointer}.ask-options button span{margin-right:7px;color:var(--ask);font-size:11px;font-weight:600}

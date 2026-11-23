@@ -4,8 +4,9 @@ import { Button } from '@/components/ui/button'
 import { StoredDocumentCard, WorkOrderQuestions, workOrderLabels } from './components/work-order'
 import { firstExample, guideLabels, guideStateKey, secondExample, WorkOrderGuide, type Guide } from './components/work-order-guide'
 import { ruleBasedCodec } from './core/codec'
-import { listDocuments, saveWorkOrder, seedProjectOverview, type DocumentRecord } from './core/store'
-import { projectSchema, validate, workOrderSchema, type Candidates } from './core/validator'
+import { extractEstimate } from './core/estimate-codec'
+import { listDocuments, saveDocument, seedProjectOverview, type DocumentRecord } from './core/store'
+import { draftSchemas, estimateSchema, projectSchema, validate, workOrderSchema, type Candidates, type DraftType } from './core/validator'
 
 type Locale = 'en' | 'ko' | 'ja'
 type Theme = 'light dark' | 'light' | 'dark'
@@ -13,7 +14,7 @@ type DocKind = 'workOrder' | 'estimate' | 'invoice'
 type Message =
   | { id: number; kind: 'text'; role: 'user' | 'assistant'; text: string }
   | { id: number; kind: 'document'; document: DocKind }
-  | { id: number; kind: 'work-draft'; fields: Candidates; failed?: boolean }
+  | { id: number; kind: 'draft'; draftType: DraftType; fields: Candidates; failed?: boolean }
   | { id: number; kind: 'saved-document'; record: DocumentRecord }
 
 const copy = {
@@ -22,6 +23,7 @@ const copy = {
     menu: 'Menu', close: 'Close menu', newDocument: 'New document', documentTypes: 'Document types', recent: 'Recent',
     workOrder: 'Work order', estimate: 'Estimate', invoice: 'Invoice', approval: 'Approval', settings: 'Settings',
     projectOverview: 'Project overview', seedInvalid: 'Project overview failed validation and was skipped.',
+    expired: 'Validity period expired', computedValue: 'Calculated value',
     workspace: 'KATA workspace', search: 'Search documents', greeting: 'What would you like to structure?',
     intro: 'Write a short instruction. KATA turns it into typed fields and checks what is missing.',
     promptWork: 'Create work order', promptEstimate: 'Create Café Momo estimate', promptInvoice: 'Create invoice',
@@ -37,6 +39,7 @@ const copy = {
     menu: '메뉴', close: '메뉴 닫기', newDocument: '새 문서', documentTypes: '문서 타입', recent: '최근 문서',
     workOrder: '작업지시', estimate: '견적서', invoice: '청구서', approval: '결재', settings: '설정',
     projectOverview: '프로젝트 개요', seedInvalid: '프로젝트 개요가 검사를 통과하지 못해 저장하지 않았습니다.',
+    expired: '유효기한 경과', computedValue: '계산값',
     workspace: 'KATA 작업 공간', search: '문서 검색', greeting: '무엇을 구조화할까요?',
     intro: '짧은 지시를 쓰세요. KATA가 타입이 있는 칸으로 바꾸고 누락을 검사합니다.',
     promptWork: '작업지시 만들기', promptEstimate: '카페 모모 견적서 만들기', promptInvoice: '청구서 만들기',
@@ -52,6 +55,7 @@ const copy = {
     menu: 'メニュー', close: 'メニューを閉じる', newDocument: '新規文書', documentTypes: '文書タイプ', recent: '最近の文書',
     workOrder: '作業指示', estimate: '見積書', invoice: '請求書', approval: '承認', settings: '設定',
     projectOverview: 'プロジェクト概要', seedInvalid: 'プロジェクト概要の検証に失敗したため、保存されませんでした。',
+    expired: '有効期限切れ', computedValue: '計算値',
     workspace: 'KATAワークスペース', search: '文書を検索', greeting: '何を構造化しますか？',
     intro: '短い指示を書いてください。KATAが型付きフィールドに変換し、不足を確認します。',
     promptWork: '作業指示を作成', promptEstimate: 'カフェモモの見積書を作成', promptInvoice: '請求書を作成',
@@ -149,13 +153,14 @@ function SidebarContent({ t, recent, onOpen, localNotice, onNew, onDocument, onS
       <ul>
         {recent.map(record => {
           const isProject = record.type === projectSchema.type_name
-          const title = String(isProject ? record.fields.이름 : record.fields.제목)
+          const isEstimate = record.type === estimateSchema.type_name
+          const title = String(isProject ? record.fields.이름 : isEstimate ? record.fields.건명 : record.fields.제목)
           return (
             <li key={record.id}>
               <button type="button" onClick={() => { onOpen(record); onNavigate?.() }}>
                 <span className="recent-dot pass" />
                 <span className="recent-title">{title}</span>
-                <span className="recent-type">{isProject ? t.projectOverview : t.workOrder}</span>
+                <span className="recent-type">{isProject ? t.projectOverview : isEstimate ? t.estimate : t.workOrder}</span>
               </button>
             </li>
           )
@@ -226,6 +231,7 @@ function Workspace() {
   const [theme, setTheme] = useState<Theme>(() => (localStorage.getItem('kata-theme') as Theme) || 'light dark')
   const [messages, setMessages] = useState<Message[]>(initialMessages)
   const [draft, setDraft] = useState('')
+  const [draftType, setDraftType] = useState<DraftType>('workOrder')
   const [collapsed, setCollapsed] = useState(false)
   const [recent, setRecent] = useState<DocumentRecord[]>([])
   const [readFailed, setReadFailed] = useState(false)
@@ -251,7 +257,7 @@ function Workspace() {
       }
       setRecent(current => {
         const known = new Set(current.map(record => record.id))
-        const supported = records.filter(record => record.type === workOrderSchema.type_name || record.type === projectSchema.type_name)
+        const supported = records.filter(record => [workOrderSchema.type_name, projectSchema.type_name, estimateSchema.type_name].includes(record.type))
         return [...current, ...supported.filter(record => !known.has(record.id))]
       })
     }, () => { if (active) setReadFailed(true) })
@@ -280,6 +286,7 @@ function Workspace() {
     setGuide(undefined)
   }
   const insertExample = (example: string) => {
+    setDraftType('workOrder')
     setDraft(example)
     textareaRef.current?.focus()
   }
@@ -299,11 +306,11 @@ function Workspace() {
     setMessages(items => [...items, { id, kind: 'saved-document', record }])
   }
   const newDocument = () => setMessages([{ id: ++sequence.current, kind: 'text', role: 'assistant', text: 'empty' }])
-  const saveDraft = async (id: number, fields: Candidates) => {
-    if (pendingSaves.current.has(id) || validate(workOrderSchema.fields, fields).length) return
+  const saveDraft = async (id: number, kind: DraftType, fields: Candidates) => {
+    if (pendingSaves.current.has(id) || validate(draftSchemas[kind].fields, fields).length) return
     pendingSaves.current.add(id)
     try {
-      const record = await saveWorkOrder(fields)
+      const record = await saveDocument(kind, fields)
       setRecent(items => [record, ...items.filter(item => item.id !== record.id)])
       setReadFailed(false)
       setMessages(items => items.map(item => item.id === id ? { id, kind: 'saved-document', record } : item))
@@ -313,28 +320,29 @@ function Workspace() {
         return current
       })
     } catch {
-      setMessages(items => items.map(item => item.id === id ? { id, kind: 'work-draft', fields, failed: true } : item))
+      setMessages(items => items.map(item => item.id === id ? { id, kind: 'draft', draftType: kind, fields, failed: true } : item))
     } finally {
       pendingSaves.current.delete(id)
     }
   }
-  const submitText = (value = draft) => {
-    const text = value.trim(); if (!text) return
+  const submitText = (value = draft, kind = draftType, shortcut?: DocKind) => {
+    const text = value.trim()
+    if (!text) return
     const userMessage: Message = { id: ++sequence.current, kind: 'text', role: 'user', text }
     const id = ++sequence.current
-    const demo = text === t.promptEstimate ? 'estimate' : text === t.promptInvoice ? 'invoice' : undefined
-    if (demo) {
-      setMessages(items => [...items, userMessage, { id, kind: 'document', document: demo }])
+    if (shortcut === 'estimate' || shortcut === 'invoice') {
+      setMessages(items => [...items, userMessage, { id, kind: 'document', document: shortcut }])
     } else {
-      const input = text === t.promptWork ? '' : text
-      const fields = ruleBasedCodec.extract(input, new Date().getFullYear())
-      setGuide(current => {
+      const input = kind === 'workOrder' && text === t.promptWork ? '' : text
+      const year = new Date().getFullYear()
+      const fields = kind === 'estimate' ? extractEstimate(input, year) : ruleBasedCodec.extract(input, year)
+      if (kind === 'workOrder') setGuide(current => {
         if (current?.step === 1 && text === firstExample) return { step: 1, submission: id }
         if (current?.step === 3 && text === secondExample) return { step: 3, submission: id }
         return current
       })
-      setMessages(items => [...items, userMessage, { id, kind: 'work-draft', fields }])
-      void saveDraft(id, fields)
+      setMessages(items => [...items, userMessage, { id, kind: 'draft', draftType: kind, fields }])
+      void saveDraft(id, kind, fields)
     }
     setDraft('')
   }
@@ -345,10 +353,10 @@ function Workspace() {
       event.currentTarget.form?.requestSubmit()
     }
   }
-  const updateDraft = (id: number, fields: Candidates) => {
+  const updateDraft = (id: number, kind: DraftType, fields: Candidates) => {
     if (pendingSaves.current.has(id)) return
-    setMessages(items => items.map(item => item.id === id ? { id, kind: 'work-draft', fields } : item))
-    void saveDraft(id, fields)
+    setMessages(items => items.map(item => item.id === id ? { id, kind: 'draft', draftType: kind, fields } : item))
+    void saveDraft(id, kind, fields)
   }
   useEffect(() => {
     if (guide?.step === 4) localStorage.setItem(guideStateKey, 'completed')
@@ -362,7 +370,7 @@ function Workspace() {
     <dialog id="mobile-navigation" className="mobile-nav" ref={navRef} aria-label={t.menu} onClick={(event) => { if (event.target === event.currentTarget) event.currentTarget.close() }}><div><Button variant="ghost" size="icon" aria-label={t.close} className="drawer-close" onClick={() => navRef.current?.close()}><X aria-hidden="true" /></Button><SidebarContent {...recentProps} t={t} onNew={newDocument} onDocument={addDocument} onSettings={() => settingsRef.current?.showModal()} onNavigate={() => navRef.current?.close()} /></div></dialog>
     <main className="chat-main">
       <header className="app-header"><div><Button variant="ghost" size="icon" aria-label={t.menu} aria-expanded={!collapsed} className="desktop-menu" onClick={() => setCollapsed((value) => !value)}><Menu aria-hidden="true" /></Button><Button variant="ghost" size="icon" aria-label={t.menu} aria-controls="mobile-navigation" className="mobile-menu" onClick={() => navRef.current?.showModal()}><Menu aria-hidden="true" /></Button><div><p>{t.workspace}</p><span>LOCAL CELL / 9 TYPES</span></div></div><Button variant="ghost" size="icon" aria-label={t.search}><Search aria-hidden="true" /></Button></header>
-      <div className="conversation"><section className="conversation-intro"><p className="eyebrow">CONCISE · FAST · ACCURATE</p><h1>{t.greeting}</h1><div className="prompt-row"><button onClick={() => submitText(t.promptWork)} type="button"><ClipboardList aria-hidden="true" />{t.promptWork}</button><button onClick={() => submitText(t.promptEstimate)} type="button"><Calculator aria-hidden="true" />{t.promptEstimate}</button><button onClick={() => submitText(t.promptInvoice)} type="button"><Receipt aria-hidden="true" />{t.promptInvoice}</button></div></section>
+      <div className="conversation"><section className="conversation-intro"><p className="eyebrow">CONCISE · FAST · ACCURATE</p><h1>{t.greeting}</h1><div className="prompt-row"><button onClick={() => submitText(t.promptWork, 'workOrder', 'workOrder')} type="button"><ClipboardList aria-hidden="true" />{t.promptWork}</button><button onClick={() => submitText(t.promptEstimate, 'workOrder', 'estimate')} type="button"><Calculator aria-hidden="true" />{t.promptEstimate}</button><button onClick={() => submitText(t.promptInvoice, 'workOrder', 'invoice')} type="button"><Receipt aria-hidden="true" />{t.promptInvoice}</button></div></section>
         <div className="message-list">
           {seedInvalid && <p role="status">{t.seedInvalid}</p>}
           {messages.map((message) => {
@@ -370,12 +378,12 @@ function Workspace() {
           if (message.kind === 'document') return <DocumentCard key={message.id} kind={message.document} t={t} />
           if (message.kind === 'saved-document') return <StoredDocumentCard key={message.id} record={message.record} t={t}
             onViewChange={guide?.step === 2 && guide.recordId === message.record.id ? dataView => observeGuideView(message.record.id, dataView) : undefined} />
-          const issues = validate(workOrderSchema.fields, message.fields)
-          if (issues.length) return <WorkOrderQuestions key={message.id} issues={issues} t={workCopy}
-            onAnswer={(name, value) => updateDraft(message.id, { ...message.fields, [name]: value })} />
+          const issues = validate(draftSchemas[message.draftType].fields, message.fields)
+          if (issues.length) return <WorkOrderQuestions key={message.id} issues={issues} t={workCopy} isEstimate={message.draftType === 'estimate'}
+            onAnswer={(name, value) => updateDraft(message.id, message.draftType, { ...message.fields, [name]: value })} />
           return <div key={message.id} className="message assistant">
             <p role="status">{message.failed ? workCopy.saveError : workCopy.saving}</p>
-            {message.failed && <Button type="button" onClick={() => updateDraft(message.id, message.fields)}>{workCopy.retry}</Button>}
+            {message.failed && <Button type="button" onClick={() => updateDraft(message.id, message.draftType, message.fields)}>{workCopy.retry}</Button>}
           </div>
         })}
           {guide && <WorkOrderGuide step={guide.step} t={guideLabels[locale]} onStart={startGuide}
@@ -384,7 +392,17 @@ function Workspace() {
           <div ref={endRef} />
         </div>
       </div>
-      <div className="composer-wrap"><form className="composer" onSubmit={(event) => { event.preventDefault(); submitText() }}><Button type="button" variant="ghost" size="icon" aria-label={t.attach}><Plus aria-hidden="true" /></Button><label className="sr-only" htmlFor="message-input">{t.message}</label><textarea ref={textareaRef} id="message-input" name="message" rows={1} value={draft} placeholder={t.message} onChange={(event) => setDraft(event.target.value)} onKeyDown={handleKey} /><Button type="button" variant="ghost" size="icon" aria-label={t.voice}><Mic aria-hidden="true" /></Button><Button type="submit" size="icon" aria-label={t.send} disabled={!draft.trim()}><ArrowUp aria-hidden="true" /></Button></form><p>Enter to send · Shift + Enter for new line</p></div>
+      <div className="composer-wrap">
+        <fieldset className="composer-types">
+          <legend className="sr-only">{t.documentTypes}</legend>
+          {(['workOrder', 'estimate'] as const).map(kind => (
+            <label key={kind} className="type-chip">
+              <input type="radio" name="draft-type" value={kind} checked={draftType === kind} onChange={() => setDraftType(kind)} />
+              <span>{t[kind]}</span>
+            </label>
+          ))}
+        </fieldset>
+        <form className="composer" onSubmit={(event) => { event.preventDefault(); submitText() }}><Button type="button" variant="ghost" size="icon" aria-label={t.attach}><Plus aria-hidden="true" /></Button><label className="sr-only" htmlFor="message-input">{t.message}</label><textarea ref={textareaRef} id="message-input" name="message" rows={1} value={draft} placeholder={t.message} onChange={(event) => setDraft(event.target.value)} onKeyDown={handleKey} /><Button type="button" variant="ghost" size="icon" aria-label={t.voice}><Mic aria-hidden="true" /></Button><Button type="submit" size="icon" aria-label={t.send} disabled={!draft.trim()}><ArrowUp aria-hidden="true" /></Button></form><p>Enter to send · Shift + Enter for new line</p></div>
     </main>
     <SettingsDialog dialogRef={settingsRef} locale={locale} theme={theme} onLocale={setLocale} onTheme={setTheme} t={t} />
   </div>

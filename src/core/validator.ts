@@ -1,7 +1,8 @@
 import workOrder from '../../schema-work-order.json'
 import project from '../../schema-project.json'
+import estimate from '../../schema-estimate.json'
 
-type FieldType = 'word' | 'person' | 'date' | 'status' | 'list' | 'ref' | 'text'
+type FieldType = 'word' | 'person' | 'date' | 'status' | 'list' | 'ref' | 'text' | 'items'
 type Field = {
   name: string
   type: FieldType
@@ -11,10 +12,28 @@ type Field = {
 
 export const workOrderSchema = { ...workOrder, fields: workOrder.fields as Field[] }
 export const projectSchema = { ...project, fields: project.fields as Field[] }
+export const estimateSchema = { ...estimate, fields: estimate.fields as Field[] }
+export const draftSchemas = { workOrder: workOrderSchema, estimate: estimateSchema }
+export type DraftType = keyof typeof draftSchemas
+export type EstimateItem = { 품목: string; 단가: number; 수량: number }
+type ItemIssue = { index: number; part: keyof EstimateItem | 'format' }
 export type Candidates = Record<string, unknown>
 export type FieldIssue = {
   field: Field
   code: 'required' | 'type' | 'status' | 'word'
+  items?: ItemIssue[]
+}
+
+function validateItems(value: unknown[]): ItemIssue[] {
+  return value.flatMap((item, index): ItemIssue[] => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return [{ index, part: 'format' }]
+    const { 품목, 단가, 수량 } = item as Partial<EstimateItem>
+    const issues: ItemIssue[] = []
+    if (typeof 품목 !== 'string' || !품목.trim() || [...품목.trim()].length > 40) issues.push({ index, part: '품목' })
+    if (typeof 단가 !== 'number' || !Number.isSafeInteger(단가) || 단가 < 0) issues.push({ index, part: '단가' })
+    if (typeof 수량 !== 'number' || !Number.isSafeInteger(수량) || 수량 < 1) issues.push({ index, part: '수량' })
+    return issues
+  })
 }
 
 export function isIsoDate(value: string): boolean {
@@ -37,6 +56,11 @@ export function validate(fields: readonly Field[], candidates: Candidates): Fiel
       if (!Array.isArray(value) || !value.every(item => typeof item === 'string' && item.trim())) {
         issues.push({ field, code: 'type' })
       }
+      continue
+    }
+    if (field.type === 'items') {
+      const items = validateItems(Array.isArray(value) ? value : [value])
+      if (items.length) issues.push({ field, code: 'type', items })
       continue
     }
     if (typeof value !== 'string'

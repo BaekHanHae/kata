@@ -1,5 +1,5 @@
 import projectSeed from '../../project-kata.json'
-import { projectSchema, validate, workOrderSchema, type Candidates } from './validator'
+import { draftSchemas, projectSchema, validate, type Candidates, type DraftType } from './validator'
 
 export type DocumentRecord = {
   id: string
@@ -38,12 +38,15 @@ async function transaction<T>(
   }
 }
 
-export async function saveWorkOrder(fields: Candidates): Promise<DocumentRecord> {
-  if (validate(workOrderSchema.fields, fields).length) throw new Error('Invalid work order')
+export async function saveDocument(kind: DraftType, candidates: Candidates): Promise<DocumentRecord> {
+  const schema = draftSchemas[kind]
+  if (validate(schema.fields, candidates).length) throw new Error('Invalid document')
+  const fields = Object.fromEntries(schema.fields.filter(({ name }) => name in candidates)
+    .map(({ name }) => [name, candidates[name]]))
   const now = new Date()
   const record: DocumentRecord = {
     id: `${now.getTime()}-${crypto.randomUUID()}`,
-    type: '작업지시',
+    type: schema.type_name,
     fields,
     createdAt: now.toISOString(),
     updatedAt: now.toISOString(),

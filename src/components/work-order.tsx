@@ -1,8 +1,9 @@
-import { Braces, ClipboardList, FileCheck, FileText, MessageCircleQuestion } from 'lucide-react'
+import { Braces, Calculator, ClipboardList, FileCheck, FileText, MessageCircleQuestion } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 import { splitList } from '../core/codec'
+import { parseEstimateItems } from '../core/estimate-codec'
 import type { DocumentRecord } from '../core/store'
-import { projectSchema, validate, workOrderSchema, type Candidates, type FieldIssue } from '../core/validator'
+import { estimateSchema, projectSchema, validate, workOrderSchema, type Candidates, type EstimateItem, type FieldIssue } from '../core/validator'
 import { Button } from './ui/button'
 
 const labels = {
@@ -14,6 +15,9 @@ const labels = {
     required: 'Required field is missing.', type: 'Invalid value for this field.',
     status: 'Choose an allowed status.', word: 'Enter a phrase of at most 40 characters.',
     date: 'Enter a valid date.', list: 'Separate entries with commas.',
+    resolveEstimate: 'Complete estimate', items: 'Enter items like 디자인 1식 120000원, 코딩 1식 80000원x2.',
+    item: 'Item', format: 'Use an item name and a price ending in 원.', 품목: 'Use an item name of 1–40 characters.',
+    단가: 'Enter a nonnegative whole unit price.', 수량: 'Enter a whole quantity of at least 1.',
   },
   ko: {
     resolve: '작업지시 완성', confirm: '확정', retry: '저장 다시 시도',
@@ -23,6 +27,9 @@ const labels = {
     required: '필수 값이 누락되었습니다.', type: '값의 타입이 올바르지 않습니다.',
     status: '허용된 상태를 선택하세요.', word: '40자 이내의 구를 입력하세요.',
     date: '올바른 날짜를 입력하세요.', list: '항목을 쉼표로 구분하세요.',
+    resolveEstimate: '견적서 완성', items: '디자인 1식 120000원, 코딩 1식 80000원x2처럼 입력하세요.',
+    item: '항목', format: '품목과 원으로 끝나는 단가를 입력하세요.', 품목: '품목은 1~40자로 입력하세요.',
+    단가: '단가는 0 이상 정수로 입력하세요.', 수량: '수량은 1 이상 정수로 입력하세요.',
   },
   ja: {
     resolve: '作業指示を完成', confirm: '確定', retry: '保存を再試行',
@@ -32,16 +39,24 @@ const labels = {
     required: '必須項目が未入力です。', type: '値の形式が正しくありません。',
     status: '選択肢から状態を選んでください。', word: '40文字以内の短い句を入力してください。',
     date: '有効な日付を入力してください。', list: '項目はコンマで区切ってください。',
+    resolveEstimate: '見積書を完成', items: '디자인 1식 120000원, 코딩 1식 80000원x2 の形式で入力してください。',
+    item: '明細', format: '品目と末尾に 원 を付けた単価を入力してください。', 품목: '品目は1〜40文字で入力してください。',
+    단가: '単価は0以上の整数で入力してください。', 수량: '数量は1以上の整数で入力してください。',
   },
 }
 
 export const workOrderLabels = labels
 type Labels = (typeof labels)[keyof typeof labels]
 
-export function WorkOrderQuestions({ issues, onAnswer, t }: {
+function issueText(issue: FieldIssue, t: Labels) {
+  return issue.items?.map(({ index, part }) => `${t.item} ${index + 1}: ${t[part]}`).join(' ') ?? t[issue.code]
+}
+
+export function WorkOrderQuestions({ issues, onAnswer, t, isEstimate }: {
   issues: FieldIssue[]
   onAnswer: (name: string, value: unknown) => void
   t: Labels
+  isEstimate: boolean
 }) {
   const id = useId()
   const { field } = issues[0]
@@ -49,12 +64,12 @@ export function WorkOrderQuestions({ issues, onAnswer, t }: {
     <section className="ask-card" aria-labelledby={id}>
       <div className="ask-heading">
         <MessageCircleQuestion aria-hidden="true" />
-        <h3 id={id}>{t.resolve}</h3>
+        <h3 id={id}>{isEstimate ? t.resolveEstimate : t.resolve}</h3>
       </div>
       <ol className="work-issues" aria-live="polite">
-        {issues.map(({ field, code }) => (
-          <li key={field.name} data-field={field.name} data-error={code}>
-            <strong>{field.name}</strong> — {t[code]}
+        {issues.map(issue => (
+          <li key={issue.field.name} data-field={issue.field.name} data-error={issue.code}>
+            <strong>{issue.field.name}</strong> — {issueText(issue, t)}
           </li>
         ))}
       </ol>
@@ -71,8 +86,8 @@ function AnswerForm({ field, t, onAnswer }: {
   const id = useId()
   const formRef = useRef<HTMLFormElement>(null)
   const [error, setError] = useState<string>()
-  const hint = field.type === 'date' ? t.date : field.type === 'list' ? t.list : undefined
-  const description = error ? id + '-error' : hint ? id + '-hint' : undefined
+  const hint = field.type === 'date' ? t.date : field.type === 'list' ? t.list : field.type === 'items' ? t.items : undefined
+  const description = [hint && id + '-hint', error && id + '-error'].filter(Boolean).join(' ') || undefined
   useEffect(() => {
     formRef.current?.querySelector<HTMLElement>('input, button')?.focus({ preventScroll: true })
   }, [])
@@ -80,10 +95,10 @@ function AnswerForm({ field, t, onAnswer }: {
     <form ref={formRef} className="work-answer" aria-labelledby={id + '-label'} onSubmit={event => {
       event.preventDefault()
       const raw = String(new FormData(event.currentTarget).get(field.name) ?? '').trim()
-      const value = field.type === 'list' ? splitList(raw) : raw
+      const value = field.type === 'list' ? splitList(raw) : field.type === 'items' ? parseEstimateItems(raw) : raw
       const [issue] = validate([field], { [field.name]: value })
       if (issue) {
-        setError(t[issue.code])
+        setError(issueText(issue, t))
         event.currentTarget.querySelector('input')?.focus()
         return
       }
@@ -119,7 +134,7 @@ function AnswerForm({ field, t, onAnswer }: {
 
 export function StoredDocumentCard({ record, t, onViewChange }: {
   record: DocumentRecord
-  t: { workOrder: string; projectOverview: string; documentView: string; dataView: string; passed: string }
+  t: { workOrder: string; projectOverview: string; estimate: string; documentView: string; dataView: string; passed: string; calculated: string; computedValue: string; expired: string }
   onViewChange?: (dataView: boolean) => void
 }) {
   const [dataView, setDataView] = useState(false)
@@ -131,12 +146,17 @@ export function StoredDocumentCard({ record, t, onViewChange }: {
   const id = useId()
   const { fields } = record
   const isProject = record.type === projectSchema.type_name
-  const schema = isProject ? projectSchema : workOrderSchema
-  const typeLabel = isProject ? t.projectOverview : t.workOrder
-  const title = String(isProject ? fields.이름 : fields.제목)
-  const Icon = isProject ? FileText : ClipboardList
+  const isEstimate = record.type === estimateSchema.type_name
+  const schema = isProject ? projectSchema : isEstimate ? estimateSchema : workOrderSchema
+  const typeLabel = isProject ? t.projectOverview : isEstimate ? t.estimate : t.workOrder
+  const title = String(isProject ? fields.이름 : isEstimate ? fields.건명 : fields.제목)
+  const Icon = isProject ? FileText : isEstimate ? Calculator : ClipboardList
+  const items = isEstimate ? fields.항목 as EstimateItem[] : []
+  const lines = items.map(item => ({ ...item, subtotal: BigInt(item.단가) * BigInt(item.수량) }))
+  const total = lines.reduce((sum, line) => sum + line.subtotal, 0n)
+  const expired = isEstimate && fields.상태 !== '승인' && String(fields.유효기한) < localDate()
   return (
-    <article className={`document-card ${isProject ? 'saved-project-overview' : 'saved-work-order'}`} aria-labelledby={id}>
+    <article className={`document-card ${isProject ? 'saved-project-overview' : isEstimate ? 'saved-estimate' : 'saved-work-order'}`} aria-labelledby={id}>
       <header className="doc-header">
         <div className="doc-type">
           <span><Icon aria-hidden="true" /></span>
@@ -156,17 +176,32 @@ export function StoredDocumentCard({ record, t, onViewChange }: {
           <h3 id={id}>{title}{isProject && !dataView && ` — ${fields.한줄정의}`}</h3>
           <span className="status-stamp"><FileCheck aria-hidden="true" />{t.passed}</span>
         </div>
+        {expired && <p className="estimate-expired">{t.expired}</p>}
         {dataView ? (
           <table className="work-data" aria-labelledby={id} lang="ko">
             <tbody>
               {schema.fields.map(({ name }) => (
                 <tr key={name}>
                   <th scope="row">{name}</th>
-                  <td>{Array.isArray(fields[name]) ? fields[name].join(', ') : String(fields[name] ?? '—')}</td>
+                  <td>{isEstimate && name === '항목' ? (
+                    <ul>{lines.map((line, index) => <li key={index}>{line.품목}: {yen.format(line.단가)} × {line.수량}</li>)}</ul>
+                  ) : Array.isArray(fields[name]) ? fields[name].join(', ') : String(fields[name] ?? '—')}</td>
                 </tr>
               ))}
             </tbody>
+            {isEstimate && <tfoot><tr><th scope="row">합계 <span className="calculate-badge">{t.computedValue}</span></th>
+              <td>{yen.format(total)}</td></tr></tfoot>}
           </table>
+        ) : isEstimate ? (
+          <div className="work-letter estimate-letter" lang="ko">
+            <p>{String(fields.거래처)} 님</p>
+            <p>{title}에 대한 견적입니다.</p>
+            <ul>{lines.map((line, index) => (
+              <li key={index}>{line.품목}: {yen.format(line.단가)} × {line.수량} = {yen.format(line.subtotal)}</li>
+            ))}</ul>
+            <p>합계: <strong>{yen.format(total)}</strong> <span className="calculate-badge">{t.calculated}</span></p>
+            <p>{`유효기한: ${fields.유효기한}\n담당: ${fields.담당}`}</p>
+          </div>
         ) : isProject ? <ProjectOverview fields={fields} /> : (
           <p className="work-letter" lang="ko">{`${fields.담당} 담당자님
 
@@ -181,6 +216,15 @@ export function StoredDocumentCard({ record, t, onViewChange }: {
       </div>
     </article>
   )
+}
+
+const yen = new Intl.NumberFormat('en-JP', { style: 'currency', currency: 'JPY', maximumFractionDigits: 0 })
+
+function localDate() {
+  const now = new Date()
+  const month = String(now.getMonth() + 1).padStart(2, '0')
+  const day = String(now.getDate()).padStart(2, '0')
+  return `${now.getFullYear()}-${month}-${day}`
 }
 
 function ProjectOverview({ fields }: { fields: Candidates }) {

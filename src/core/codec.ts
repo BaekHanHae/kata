@@ -19,7 +19,7 @@ function cleanClause(value: string) {
   return value.trim().replace(/^\s*[,;，]+|[,;，]+\s*$/g, '').trim()
 }
 
-function normalizeDate(raw: string, year: number): string {
+export function normalizeDate(raw: string, year: number): string {
   const iso = raw.match(/^\d{4}-\d{2}-\d{2}(?=$|\s|까지|[.!?。！？])/)
   if (iso) return iso[0]
   const local = raw.match(/^(\d{1,2})월\s*(\d{1,2})일(?=$|\s|까지|[.!?。！？])/)
