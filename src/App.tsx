@@ -70,7 +70,7 @@ const estimate = {
   ],
 }
 const invoice = {
-  title: '카페 모모 웹사이트 개편', client: '카페 모모', assignee: '이서윤', issued: '2026-11-19', due: '2026-12-19',
+  title: '카페 모모 웹사이트 개편', client: '카페 모모', assignee: 'hanhae', issued: '2026-11-19', due: '2026-12-19',
   status: '발행됨', reference: 'doc:estimate-good',
   items: [
     { name: '디자인', quantity: 1, unit: '식', price: 120000 },
