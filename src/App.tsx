@@ -1,0 +1,273 @@
+import { ArrowUp, Braces, Calculator, ClipboardList, FileCheck, FileText, Link, Menu, MessageCircleQuestion, Mic, Plus, Receipt, Search, Settings, Stamp, X } from 'lucide-react'
+import { type FormEvent, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react'
+import { Button } from '@/components/ui/button'
+
+type Locale = 'en' | 'ko' | 'ja'
+type Theme = 'light dark' | 'light' | 'dark'
+type DocKind = 'workOrder' | 'estimate' | 'invoice'
+type Message =
+  | { id: number; kind: 'text'; role: 'user' | 'assistant'; text: string }
+  | { id: number; kind: 'document'; document: DocKind }
+  | { id: number; kind: 'ask'; selected: string[] }
+
+const copy = {
+  en: {
+    pinLabel: '6-digit access PIN', pinHelp: 'Enter any six digits to open this test workspace.', enter: 'Enter workspace',
+    menu: 'Menu', close: 'Close menu', newDocument: 'New document', documentTypes: 'Document types', recent: 'Recent',
+    workOrder: 'Work order', estimate: 'Estimate', invoice: 'Invoice', approval: 'Approval', settings: 'Settings',
+    workspace: 'KATA workspace', search: 'Search documents', greeting: 'What would you like to structure?',
+    intro: 'Write a short instruction. KATA turns it into typed fields and checks what is missing.',
+    promptWork: 'Create work order', promptEstimate: 'Create Café Momo estimate', promptInvoice: 'Create invoice',
+    message: 'Describe a document…', attach: 'Add attachment', voice: 'Voice input', send: 'Send message',
+    documentView: 'Document view', dataView: 'Data view', calculated: 'Calculated', passed: 'Validation passed',
+    missing: 'Required fields are missing', missingHelp: 'Choose each value to complete the document.',
+    language: 'Language', theme: 'Theme', english: 'English', korean: '한국어', japanese: '日本語',
+    light: 'Light', system: 'System', dark: 'Dark', preferences: 'Preferences', save: 'Done',
+    empty: 'Start with one concise instruction.', unrecognized: 'I can turn this into a document. Choose a type to continue.',
+  },
+  ko: {
+    pinLabel: '6자리 접속 PIN', pinHelp: '테스트 작업 공간을 열려면 숫자 여섯 자리를 입력하세요.', enter: '작업 공간 열기',
+    menu: '메뉴', close: '메뉴 닫기', newDocument: '새 문서', documentTypes: '문서 타입', recent: '최근 문서',
+    workOrder: '작업지시', estimate: '견적서', invoice: '청구서', approval: '결재', settings: '설정',
+    workspace: 'KATA 작업 공간', search: '문서 검색', greeting: '무엇을 구조화할까요?',
+    intro: '짧은 지시를 쓰세요. KATA가 타입이 있는 칸으로 바꾸고 누락을 검사합니다.',
+    promptWork: '작업지시 만들기', promptEstimate: '카페 모모 견적서 만들기', promptInvoice: '청구서 만들기',
+    message: '문서를 설명하세요…', attach: '첨부 추가', voice: '음성 입력', send: '메시지 보내기',
+    documentView: '문서로 보기', dataView: '데이터로 보기', calculated: '계산', passed: '검사 통과',
+    missing: '필수 칸이 비어 있습니다', missingHelp: '각 값을 선택하면 문서가 완성됩니다.',
+    language: '언어', theme: '테마', english: 'English', korean: '한국어', japanese: '日本語',
+    light: '라이트', system: '시스템', dark: '다크', preferences: '환경설정', save: '완료',
+    empty: '간결한 지시 하나로 시작하세요.', unrecognized: '문서로 바꿀 수 있습니다. 계속할 타입을 고르세요.',
+  },
+  ja: {
+    pinLabel: '6桁のアクセスPIN', pinHelp: 'テスト用ワークスペースを開くには、任意の6桁を入力してください。', enter: 'ワークスペースを開く',
+    menu: 'メニュー', close: 'メニューを閉じる', newDocument: '新規文書', documentTypes: '文書タイプ', recent: '最近の文書',
+    workOrder: '作業指示', estimate: '見積書', invoice: '請求書', approval: '承認', settings: '設定',
+    workspace: 'KATAワークスペース', search: '文書を検索', greeting: '何を構造化しますか？',
+    intro: '短い指示を書いてください。KATAが型付きフィールドに変換し、不足を確認します。',
+    promptWork: '作業指示を作成', promptEstimate: 'カフェモモの見積書を作成', promptInvoice: '請求書を作成',
+    message: '文書を説明してください…', attach: '添付を追加', voice: '音声入力', send: 'メッセージを送信',
+    documentView: '文書表示', dataView: 'データ表示', calculated: '計算', passed: '検証済み',
+    missing: '必須フィールドが不足しています', missingHelp: '各値を選択すると文書が完成します。',
+    language: '言語', theme: 'テーマ', english: 'English', korean: '한국어', japanese: '日本語',
+    light: 'ライト', system: 'システム', dark: 'ダーク', preferences: '設定', save: '完了',
+    empty: '簡潔な指示から始めましょう。', unrecognized: '文書に変換できます。続けるタイプを選んでください。',
+  },
+} as const
+
+type Copy = (typeof copy)[Locale]
+const workOrder = {
+  title: '로그인 실패 코드 표시', assignee: '박도윤', due: '2026-11-27', status: '진행중',
+  tasks: ['실패 응답 코드 매핑', '로그인 폼 오류 위치에 코드 표시', '회귀 테스트 추가'],
+  prohibited: ['인증 흐름 변경', '서버 응답 형식 변경'], reference: 'SHEET-LOGIN-4',
+}
+const estimate = {
+  title: '카페 모모 웹사이트 개편', client: '카페 모모', assignee: '이서윤', validUntil: '2026-12-15', status: '제출됨',
+  items: [{ name: '웹사이트 디자인', quantity: 1, price: 120000 }, { name: '반응형 퍼블리싱', quantity: 1, price: 100000 }],
+}
+const invoice = {
+  title: '카페 모모 웹사이트 개편', client: '카페 모모', assignee: '이서윤', issued: '2026-11-23', due: '2026-12-23',
+  status: '발행됨', reference: 'EST-2026-011',
+  items: [{ name: '웹사이트 디자인', quantity: 1, price: 120000 }, { name: '반응형 퍼블리싱', quantity: 1, price: 100000 }],
+}
+const initialMessages: Message[] = [
+  { id: 1, kind: 'text', role: 'assistant', text: 'intro' },
+  { id: 2, kind: 'document', document: 'estimate' },
+]
+const yen = (value: number) => new Intl.NumberFormat('ja-JP', { style: 'currency', currency: 'JPY', maximumFractionDigits: 0 }).format(value)
+
+function Wordmark({ compact = false }: { compact?: boolean }) {
+  return <div className={compact ? 'wordmark compact' : 'wordmark'}><strong>KATA</strong><span>CONCISE. FAST. ACCURATE.</span></div>
+}
+
+function Login({ onEnter }: { onEnter: () => void }) {
+  const t = copy.en
+  const [pin, setPin] = useState('')
+  const submit = (event: FormEvent) => { event.preventDefault(); if (pin.length === 6) onEnter() }
+  return (
+    <main className="login-shell">
+      <section className="login-panel" aria-labelledby="login-title">
+        <Wordmark />
+        <div className="login-copy">
+          <p className="eyebrow">STRUCTURED DOCUMENT OFFICE</p>
+          <h1 id="login-title">Clarity starts<br />with structure.</h1>
+          <p>One precise workspace for typed documents, decisions, and handoffs.</p>
+        </div>
+        <p className="login-index">01 / VIEW</p>
+      </section>
+      <section className="pin-panel">
+        <form onSubmit={submit} aria-labelledby="pin-heading">
+          <p className="step-label">ACCESS / 001</p>
+          <h2 id="pin-heading">Enter KATA</h2>
+          <p className="pin-help" id="pin-help">{t.pinHelp}</p>
+          <label htmlFor="access-pin">{t.pinLabel}</label>
+          <input id="access-pin" name="pin" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}"
+            maxLength={6} value={pin} aria-describedby="pin-help"
+            onChange={(event) => setPin(event.target.value.replace(/\D/g, '').slice(0, 6))} />
+          <div className="pin-progress" aria-hidden="true">{Array.from({ length: 6 }, (_, index) => <span key={index} className={index < pin.length ? 'filled' : ''} />)}</div>
+          <Button type="submit" disabled={pin.length !== 6} className="enter-button">{t.enter}<ArrowUp aria-hidden="true" /></Button>
+        </form>
+        <p className="local-note"><FileCheck aria-hidden="true" /> Local test gate · no server check</p>
+      </section>
+    </main>
+  )
+}
+
+const typeItems = [['workOrder', ClipboardList], ['estimate', Calculator], ['invoice', Receipt], ['approval', Stamp]] as const
+
+function SidebarContent({ t, onNew, onDocument, onSettings, onNavigate }: {
+  t: Copy; onNew: () => void; onDocument: (kind: DocKind) => void; onSettings: () => void; onNavigate?: () => void
+}) {
+  return <div className="sidebar-inner">
+    <div className="sidebar-brand"><Wordmark compact /></div>
+    <Button variant="outline" className="new-document" onClick={() => { onNew(); onNavigate?.() }}><Plus aria-hidden="true" />{t.newDocument}</Button>
+    <nav aria-label={t.documentTypes}>
+      <p className="nav-label">{t.documentTypes}</p>
+      <ul>{typeItems.map(([key, Icon]) => <li key={key}><button type="button" onClick={() => { if (key !== 'approval') onDocument(key); onNavigate?.() }}><Icon aria-hidden="true" /><span>{t[key]}</span></button></li>)}</ul>
+    </nav>
+    <nav className="recent-nav" aria-label={t.recent}>
+      <p className="nav-label">{t.recent}</p>
+      <ul>
+        <li><button type="button" onClick={() => { onDocument('workOrder'); onNavigate?.() }}><span className="recent-dot ask" />로그인 실패 코드 표시</button></li>
+        <li><button type="button" onClick={() => { onDocument('estimate'); onNavigate?.() }}><span className="recent-dot pass" />카페 모모 웹사이트 개편</button></li>
+        <li><button type="button" onClick={() => { onDocument('invoice'); onNavigate?.() }}><span className="recent-dot vermillion" />INV-2026-011</button></li>
+      </ul>
+    </nav>
+    <button className="settings-link" type="button" onClick={() => { onSettings(); onNavigate?.() }}><Settings aria-hidden="true" />{t.settings}</button>
+  </div>
+}
+
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  return <div className="doc-field"><dt>{label}</dt><dd>{children}</dd></div>
+}
+
+function DocumentCard({ kind, t }: { kind: DocKind; t: Copy }) {
+  const [dataView, setDataView] = useState(false)
+  const config = {
+    workOrder: { icon: ClipboardList, label: t.workOrder, id: 'WO-2026-027', title: workOrder.title },
+    estimate: { icon: Calculator, label: t.estimate, id: 'EST-2026-011', title: estimate.title },
+    invoice: { icon: Receipt, label: t.invoice, id: 'INV-2026-011', title: invoice.title },
+  }[kind]
+  const Icon = config.icon
+  const source = kind === 'workOrder' ? workOrder : kind === 'estimate' ? estimate : invoice
+  const total = 'items' in source ? source.items.reduce((sum, item) => sum + item.quantity * item.price, 0) : 0
+  return <article className="document-card" aria-labelledby={`${config.id}-title`}>
+    <header className="doc-header">
+      <div className="doc-type"><span><Icon aria-hidden="true" /></span><div><p>{config.label}</p><code>{config.id} · v1</code></div></div>
+      <div className="view-switch" role="group" aria-label={`${t.documentView} / ${t.dataView}`}>
+        <button type="button" aria-pressed={!dataView} onClick={() => setDataView(false)}><FileText aria-hidden="true" /><span>{t.documentView}</span></button>
+        <button type="button" aria-pressed={dataView} onClick={() => setDataView(true)}><Braces aria-hidden="true" /><span>{t.dataView}</span></button>
+      </div>
+    </header>
+    {dataView ? <pre className="data-view" tabIndex={0}>{JSON.stringify({ type: kind, version: 1, fields: source }, null, 2)}</pre> :
+      <div className="document-view">
+        <div className="doc-title-row"><div><p className="document-kicker">{config.label.toUpperCase()}</p><h3 id={`${config.id}-title`}>{config.title}</h3></div><span className="status-stamp"><FileCheck aria-hidden="true" />{t.passed}</span></div>
+        {kind === 'workOrder' ? <>
+          <dl className="field-grid"><Field label="담당">{workOrder.assignee}</Field><Field label="기한"><time>{workOrder.due}</time></Field><Field label="상태"><span className="status-chip indigo">{workOrder.status}</span></Field><Field label="참조"><a href="#reference"><Link aria-hidden="true" />{workOrder.reference}</a></Field></dl>
+          <div className="doc-lists"><div><h4>할일</h4><ol>{workOrder.tasks.map((task) => <li key={task}>{task}</li>)}</ol></div><div><h4>금지</h4><ul>{workOrder.prohibited.map((item) => <li key={item}>{item}</li>)}</ul></div></div>
+        </> : <>
+          <dl className="field-grid"><Field label="거래처">{kind === 'estimate' ? estimate.client : invoice.client}</Field><Field label="담당">{kind === 'estimate' ? estimate.assignee : invoice.assignee}</Field>
+            {kind === 'estimate' ? <><Field label="유효기한"><time>{estimate.validUntil}</time></Field><Field label="상태"><span className="status-chip indigo">{estimate.status}</span></Field></> :
+              <><Field label="청구일"><time>{invoice.issued}</time></Field><Field label="입금기한"><time>{invoice.due}</time></Field><Field label="상태"><span className="status-chip vermillion">{invoice.status}</span></Field><Field label="근거견적"><a href="#estimate"><Link aria-hidden="true" />{invoice.reference}</a></Field></>}</dl>
+          <div className="items-table" role="table" aria-label="항목"><div className="items-row head" role="row"><span role="columnheader">항목</span><span role="columnheader">수량</span><span role="columnheader">단가</span><span role="columnheader">금액</span></div>
+            {(kind === 'estimate' ? estimate.items : invoice.items).map((item) => <div className="items-row" role="row" key={item.name}><span role="cell">{item.name}</span><span role="cell">{item.quantity}</span><span role="cell">{yen(item.price)}</span><span role="cell">{yen(item.price * item.quantity)}</span></div>)}</div>
+          <div className="total-row"><span className="calculate-badge">{t.calculated}</span><span>합계</span><strong>{yen(total)}</strong></div>
+        </>}
+      </div>}
+  </article>
+}
+
+const askOptions = [
+  { key: 'assignee', label: '담당', value: '박도윤' }, { key: 'due', label: '기한', value: '2026-11-27' },
+  { key: 'status', label: '상태', value: '진행중' }, { key: 'tasks', label: '할일', value: '실패 코드 표시' },
+]
+function AskCard({ selected, onSelect, t }: { selected: string[]; onSelect: (key: string) => void; t: Copy }) {
+  return <section className="ask-card" aria-labelledby="ask-title"><div className="ask-heading"><MessageCircleQuestion aria-hidden="true" /><div><h3 id="ask-title">{t.missing}</h3><p>{t.missingHelp}</p></div></div><div className="ask-options">{askOptions.map((option) => <button type="button" key={option.key} disabled={selected.includes(option.key)} onClick={() => onSelect(option.key)}><span>{option.label}</span>{option.value}</button>)}</div></section>
+}
+
+function SettingsDialog({ dialogRef, locale, theme, onLocale, onTheme, t }: {
+  dialogRef: React.RefObject<HTMLDialogElement | null>; locale: Locale; theme: Theme;
+  onLocale: (locale: Locale) => void; onTheme: (theme: Theme) => void; t: Copy
+}) {
+  return <dialog className="settings-dialog" ref={dialogRef} aria-labelledby="settings-title" onClick={(event) => { if (event.target === event.currentTarget) event.currentTarget.close() }}>
+    <div className="settings-sheet"><header><div><p className="eyebrow">KATA / VIEW</p><h2 id="settings-title">{t.preferences}</h2></div><Button type="button" variant="ghost" size="icon" aria-label={t.close} onClick={() => dialogRef.current?.close()}><X aria-hidden="true" /></Button></header>
+      <fieldset><legend>{t.language}</legend><div className="segmented">{([['en', t.english], ['ko', t.korean], ['ja', t.japanese]] as const).map(([value, label]) => <label key={value}><input type="radio" name="language" value={value} checked={locale === value} onChange={() => onLocale(value)} /><span>{label}</span></label>)}</div></fieldset>
+      <fieldset><legend>{t.theme}</legend><div className="theme-options">{([['light', t.light], ['light dark', t.system], ['dark', t.dark]] as const).map(([value, label]) => <label key={value}><input type="radio" name="theme" value={value} checked={theme === value} onChange={() => onTheme(value)} /><span className={`theme-swatch ${value.replace(' ', '-')}`} aria-hidden="true" /><strong>{label}</strong></label>)}</div></fieldset>
+      <Button type="button" onClick={() => dialogRef.current?.close()}>{t.save}</Button>
+    </div>
+  </dialog>
+}
+
+function Workspace() {
+  const [locale, setLocale] = useState<Locale>(() => (localStorage.getItem('kata-locale') as Locale) || 'en')
+  const [theme, setTheme] = useState<Theme>(() => (localStorage.getItem('kata-theme') as Theme) || 'light dark')
+  const [messages, setMessages] = useState<Message[]>(initialMessages)
+  const [draft, setDraft] = useState('')
+  const [collapsed, setCollapsed] = useState(false)
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const settingsRef = useRef<HTMLDialogElement>(null)
+  const navRef = useRef<HTMLDialogElement>(null)
+  const endRef = useRef<HTMLDivElement>(null)
+  const t = copy[locale]
+  useEffect(() => { document.documentElement.lang = locale; localStorage.setItem('kata-locale', locale) }, [locale])
+  useEffect(() => {
+    const meta = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]')
+    if (meta) meta.content = theme
+    if (theme === 'light dark') localStorage.removeItem('kata-theme'); else localStorage.setItem('kata-theme', theme)
+  }, [theme])
+  useEffect(() => {
+    if (textareaRef.current && !CSS.supports('field-sizing', 'content')) {
+      textareaRef.current.style.height = 'auto'
+      textareaRef.current.style.height = `${Math.min(textareaRef.current.scrollHeight, 160)}px`
+    }
+  }, [draft])
+  useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }) }, [messages])
+
+  const addDocument = (document: DocKind) => setMessages((items) => [...items, { id: Date.now(), kind: 'document', document }])
+  const newDocument = () => setMessages([{ id: Date.now(), kind: 'text', role: 'assistant', text: 'empty' }])
+  const submitText = (value = draft) => {
+    const text = value.trim(); if (!text) return
+    const normalized = text.toLowerCase()
+    const next: Message[] = [{ id: Date.now(), kind: 'text', role: 'user', text }]
+    if (/work|작업|作業/.test(normalized)) next.push({ id: Date.now() + 1, kind: 'ask', selected: [] })
+    else if (/estimate|견적|見積|momo|모모/.test(normalized)) next.push({ id: Date.now() + 1, kind: 'document', document: 'estimate' })
+    else if (/invoice|청구|請求/.test(normalized)) next.push({ id: Date.now() + 1, kind: 'document', document: 'invoice' })
+    else next.push({ id: Date.now() + 1, kind: 'text', role: 'assistant', text: 'unrecognized' })
+    setMessages((items) => [...items, ...next]); setDraft('')
+  }
+  const handleKey = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key === 'Enter' && !event.shiftKey) {
+      event.preventDefault()
+      if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
+      event.currentTarget.form?.requestSubmit()
+    }
+  }
+  const selectAsk = (messageId: number, key: string) => setMessages((items) => items.flatMap((item) => {
+    if (item.kind !== 'ask' || item.id !== messageId) return [item]
+    const selected = [...item.selected, key]
+    return selected.length === askOptions.length
+      ? [{ id: Date.now(), kind: 'document' as const, document: 'workOrder' as const }]
+      : [{ ...item, selected }]
+  }))
+  return <div className={collapsed ? 'app-shell sidebar-collapsed' : 'app-shell'}>
+    <aside className="desktop-sidebar"><SidebarContent t={t} onNew={newDocument} onDocument={addDocument} onSettings={() => settingsRef.current?.showModal()} /></aside>
+    <dialog id="mobile-navigation" className="mobile-nav" ref={navRef} aria-label={t.menu} onClick={(event) => { if (event.target === event.currentTarget) event.currentTarget.close() }}><div><Button variant="ghost" size="icon" aria-label={t.close} className="drawer-close" onClick={() => navRef.current?.close()}><X aria-hidden="true" /></Button><SidebarContent t={t} onNew={newDocument} onDocument={addDocument} onSettings={() => settingsRef.current?.showModal()} onNavigate={() => navRef.current?.close()} /></div></dialog>
+    <main className="chat-main">
+      <header className="app-header"><div><Button variant="ghost" size="icon" aria-label={t.menu} aria-expanded={!collapsed} className="desktop-menu" onClick={() => setCollapsed((value) => !value)}><Menu aria-hidden="true" /></Button><Button variant="ghost" size="icon" aria-label={t.menu} aria-controls="mobile-navigation" className="mobile-menu" onClick={() => navRef.current?.showModal()}><Menu aria-hidden="true" /></Button><div><p>{t.workspace}</p><span>LOCAL CELL / 9 TYPES</span></div></div><Button variant="ghost" size="icon" aria-label={t.search}><Search aria-hidden="true" /></Button></header>
+      <div className="conversation"><section className="conversation-intro"><p className="eyebrow">CONCISE · FAST · ACCURATE</p><h1>{t.greeting}</h1><div className="prompt-row"><button onClick={() => submitText(t.promptWork)} type="button"><ClipboardList aria-hidden="true" />{t.promptWork}</button><button onClick={() => submitText(t.promptEstimate)} type="button"><Calculator aria-hidden="true" />{t.promptEstimate}</button><button onClick={() => submitText(t.promptInvoice)} type="button"><Receipt aria-hidden="true" />{t.promptInvoice}</button></div></section>
+        <div className="message-list">{messages.map((message) => {
+          if (message.kind === 'text') return <div key={message.id} className={`message ${message.role}`}><p>{message.role === 'assistant' && message.text in t ? t[message.text as keyof Copy] : message.text}</p></div>
+          if (message.kind === 'document') return <DocumentCard key={message.id} kind={message.document} t={t} />
+          return <AskCard key={message.id} selected={message.selected} onSelect={(key) => selectAsk(message.id, key)} t={t} />
+        })}<div ref={endRef} /></div>
+      </div>
+      <div className="composer-wrap"><form className="composer" onSubmit={(event) => { event.preventDefault(); submitText() }}><Button type="button" variant="ghost" size="icon" aria-label={t.attach}><Plus aria-hidden="true" /></Button><label className="sr-only" htmlFor="message-input">{t.message}</label><textarea ref={textareaRef} id="message-input" name="message" rows={1} value={draft} placeholder={t.message} onChange={(event) => setDraft(event.target.value)} onKeyDown={handleKey} /><Button type="button" variant="ghost" size="icon" aria-label={t.voice}><Mic aria-hidden="true" /></Button><Button type="submit" size="icon" aria-label={t.send} disabled={!draft.trim()}><ArrowUp aria-hidden="true" /></Button></form><p>Enter to send · Shift + Enter for new line</p></div>
+    </main>
+    <SettingsDialog dialogRef={settingsRef} locale={locale} theme={theme} onLocale={setLocale} onTheme={setTheme} t={t} />
+  </div>
+}
+
+export default function App() {
+  const [entered, setEntered] = useState(false)
+  return entered ? <Workspace /> : <Login onEnter={() => setEntered(true)} />
+}
