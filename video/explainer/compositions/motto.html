@@ -1,0 +1,16 @@
+<template>
+  <section id="root" class="scene closing" data-composition-id="motto" data-width="1920" data-height="1080">
+    <h2 class="mark">KATA</h2>
+    <p class="motto">
+      <span>Our documents are not beautiful.</span>
+      <span>They are concise, and decisions are fast and accurate.</span>
+      <span>Instead, they will add beauty to your life.</span>
+    </p>
+  </section>
+  <script>
+    const timeline = gsap.timeline({ paused: true });
+    timeline.to({}, { duration: 5 }, 0);
+    window.__timelines = window.__timelines || {};
+    window.__timelines.motto = timeline;
+  </script>
+</template>

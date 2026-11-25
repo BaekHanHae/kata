@@ -1,0 +1,34 @@
+<template>
+  <section id="root" class="scene trade mood-dim" data-composition-id="trades" data-width="1920" data-height="1080">
+    <h2 class="scene-head">Estimate to invoice.</h2>
+    <p class="note">The invoice keeps the source estimate and carries over its line items.</p>
+    <div class="trade-grid">
+      <article class="card trade-card">
+        <div class="document-name"><strong>Estimate</strong><span>Approved</span></div>
+        <p class="project">Example website project</p>
+        <div id="estimate-items">
+          <div class="trade-row"><span>Page design</span><span>4 × ¥30,000</span></div>
+          <div class="trade-row"><span>Page coding</span><span>4 × ¥20,000</span></div>
+          <div class="trade-row trade-total"><strong>Total</strong><strong>¥200,000</strong></div>
+        </div>
+      </article>
+      <div id="trade-arrow" class="transfer-arrow" aria-hidden="true">→</div>
+      <article class="card trade-card">
+        <div class="document-name"><strong>Invoice</strong><span>Issued</span></div>
+        <p class="project">Example website project</p>
+        <div id="invoice-items"></div>
+        <p id="source-estimate" class="source-row">Source estimate · example-web-estimate</p>
+      </article>
+    </div>
+  </section>
+  <script>
+    const timeline = gsap.timeline({ paused: true });
+    document.querySelector('#invoice-items').innerHTML = document.querySelector('#estimate-items').innerHTML;
+    timeline.fromTo('#trade-arrow, #source-estimate', { opacity: 0, x: -12 },
+      { opacity: 1, x: 0, duration: 0.28, stagger: 0.24, ease: 'power1.out' }, 1.25);
+    timeline.fromTo('#invoice-items', { opacity: 0, x: -12 },
+      { opacity: 1, x: 0, duration: 0.32, ease: 'power1.out' }, 2.05);
+    window.__timelines = window.__timelines || {};
+    window.__timelines.trades = timeline;
+  </script>
+</template>

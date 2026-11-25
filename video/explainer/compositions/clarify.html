@@ -1,0 +1,31 @@
+<template>
+  <section id="root" class="scene mood-dim" data-composition-id="clarify" data-width="1920" data-height="1080">
+    <div class="columns">
+      <div class="intro"><h2 class="scene-head">A missing detail?</h2>
+        <p class="lede">Kata asks who will do the work.</p></div>
+      <div class="card">
+        <div class="document-name"><strong>Prepare the kickoff</strong><span>Work order</span></div>
+        <p class="composer">book a room + collect agenda items by nov 28</p>
+        <dl class="fields">
+          <div class="field ask-field" id="clarification-field"><dt>Assignee</dt><dd id="assignee-answer">—</dd></div>
+          <div class="field"><dt>Due date</dt><dd>November 28</dd></div>
+          <div class="field"><dt>Tasks</dt><dd>Book a room · Collect agenda items</dd></div>
+        </dl>
+        <div class="status-stack">
+          <p id="ask-message" class="status ask">Who should be assigned?</p>
+          <p id="pass-message" class="status pass">Validation passed</p>
+        </div>
+      </div>
+    </div>
+  </section>
+  <script>
+    const timeline = gsap.timeline({ paused: true });
+    timeline.fromTo('#ask-message', { opacity: 0 }, { opacity: 1, duration: 0.22 }, 0.4);
+    timeline.set('#assignee-answer', { textContent: 'Mina' }, 4.08);
+    timeline.set('#clarification-field', { backgroundColor: '#f4f4f2', boxShadow: 'none' }, 4.08);
+    timeline.set('#ask-message', { opacity: 0 }, 4.35);
+    timeline.fromTo('#pass-message', { opacity: 0 }, { opacity: 1, duration: 0.22 }, 4.35);
+    window.__timelines = window.__timelines || {};
+    window.__timelines.clarify = timeline;
+  </script>
+</template>

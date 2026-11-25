@@ -1,0 +1,14 @@
+<template>
+  <section id="root" class="scene opening mood-dim" data-composition-id="messy" data-width="1920" data-height="1080">
+    <p class="mark">KATA</p>
+    <h1 class="scene-head">Start with a sentence.</h1>
+    <p id="rough-sentence" class="sentence"></p>
+  </section>
+  <script>
+    const timeline = gsap.timeline({ paused: true });
+    document.querySelector('#rough-sentence').textContent = window.kataExplainerSentence;
+    timeline.fromTo('#rough-sentence', { x: -16 }, { x: 0, duration: 0.4, ease: 'power1.out' }, 0);
+    window.__timelines = window.__timelines || {};
+    window.__timelines.messy = timeline;
+  </script>
+</template>

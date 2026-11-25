@@ -1,0 +1,39 @@
+<template>
+  <section id="root" class="scene mood-dim" data-composition-id="views" data-width="1920" data-height="1080">
+    <div class="columns">
+      <div class="intro"><h2 class="scene-head">One document.<br>Two views.</h2>
+        <p class="lede">Read it as a document or check the underlying fields.</p></div>
+      <div class="card">
+        <div class="document-name"><strong>Prepare the kickoff</strong><span>Work order</span></div>
+        <div class="view-controls">
+          <span id="document-tab" class="view-tab selected">Document view</span>
+          <span id="data-tab" class="view-tab">Data view</span>
+        </div>
+        <div class="view-body">
+          <div id="document-view" class="letter">
+            <p>Mina, here is the current work order.</p>
+            <p>Title: Prepare the kickoff<br>Due date: November 28<br>Status: Waiting</p>
+          </div>
+          <table id="data-view" class="data-table" aria-label="Work order fields">
+            <tbody>
+              <tr><th scope="row">Assignee</th><td>Mina</td></tr>
+              <tr><th scope="row">Due date</th><td>November 28</td></tr>
+              <tr><th scope="row">Tasks</th><td>Book a room · Collect agenda items</td></tr>
+              <tr><th scope="row">Status</th><td>Waiting</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+  <script>
+    const timeline = gsap.timeline({ paused: true });
+    const switchTime = 3.16;
+    timeline.to('#document-view', { opacity: 0, x: -10, duration: 0.16 }, switchTime - 0.16);
+    timeline.set('#document-tab', { color: '#1f2124', borderColor: '#deded9', fontWeight: 400 }, switchTime);
+    timeline.set('#data-tab', { color: '#26418f', borderColor: '#26418f', fontWeight: 650 }, switchTime);
+    timeline.fromTo('#data-view', { opacity: 0, x: 10 }, { opacity: 1, x: 0, duration: 0.22 }, switchTime);
+    window.__timelines = window.__timelines || {};
+    window.__timelines.views = timeline;
+  </script>
+</template>

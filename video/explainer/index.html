@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=1920, initial-scale=1">
+  <title>Kata — From a sentence to a document</title>
+  <link rel="icon" href="data:,">
+  <script src="assets/gsap.min.js"></script>
+  <style>
+    @font-face {
+      font-family: 'Pretendard Variable';
+      src: url('assets/fonts/PretendardVariable.woff2') format('woff2');
+      font-weight: 45 920;
+    }
+    :root {
+      --ink: #1f2124;
+      --paper: #ffffff;
+      --dim: #f4f4f2;
+      --line: #deded9;
+      --indigo: #26418f;
+      --ask: #b7791f;
+      --pass: #1e7f4f;
+      --ask-wash: #f8edd8;
+      --pass-wash: #e8f3ec;
+      font-family: 'Pretendard Variable', sans-serif;
+      font-variant-numeric: tabular-nums;
+      color: var(--ink);
+      background: var(--paper);
+    }
+    * { box-sizing: border-box; }
+    body, h1, h2, h3, p, dl, dd { margin: 0; }
+    #explainer { width: 1920px; height: 1080px; position: relative; overflow: hidden; background: var(--paper); }
+    .scene { position: absolute; inset: 0; padding: 148px 144px; }
+    .scene-head { font-size: 74px; font-weight: 700; letter-spacing: -.045em; line-height: 1.04; }
+    .lede { font-size: 37px; line-height: 1.27; font-weight: 500; }
+    .note { font-size: 30px; line-height: 1.35; }
+    .mark { font-size: 44px; font-weight: 700; letter-spacing: .055em; }
+    .mood-dim { background: var(--dim); }
+    .opening { display: flex; flex-direction: column; justify-content: center; }
+    .opening .scene-head { margin: 20px 0 44px; }
+    .sentence { width: 100%; padding: 46px 42px; border-inline-start: 7px solid var(--indigo);
+      background: var(--paper); font-size: 39px; line-height: 1.22; white-space: nowrap; }
+    .columns { display: grid; grid-template-columns: 470px 1fr; gap: 76px; align-items: center; height: 100%; }
+    .intro .lede { margin-top: 28px; }
+    .card { background: var(--paper); border: 2px solid var(--line); padding: 42px; }
+    .document-name { display: flex; align-items: baseline; justify-content: space-between; gap: 20px; border-bottom: 2px solid var(--line); padding-bottom: 22px; }
+    .document-name strong { font-size: 42px; font-weight: 700; }
+    .document-name span { font-size: 29px; }
+    .composer { border: 2px solid var(--indigo); padding: 22px 25px; height: 94px; margin-top: 26px;
+      display: flex; align-items: center; font-size: 28px; line-height: 1.2; white-space: nowrap; }
+    .fields { margin-top: 27px; display: grid; gap: 8px; }
+    .field { display: grid; grid-template-columns: 185px 1fr; align-items: center; min-height: 67px; padding: 12px 17px;
+      background: var(--dim); font-size: 32px; line-height: 1.2; }
+    dt { font-weight: 650; }
+    .ask-field { box-shadow: inset 5px 0 var(--ask); background: var(--ask-wash); }
+    .status-stack { margin-top: 27px; display: grid; }
+    .status { grid-area: 1 / 1; font-size: 32px; padding: 17px 20px; font-weight: 650; }
+    .ask { border-inline-start: 5px solid var(--ask); background: var(--ask-wash); }
+    .pass { border-inline-start: 5px solid var(--pass); background: var(--pass-wash); color: var(--pass); }
+    .view-controls { display: flex; gap: 12px; margin: 25px 0 0; }
+    .view-tab { font-size: 29px; line-height: 1.18; padding: 13px 18px; border: 2px solid var(--line); }
+    .view-tab.selected { color: var(--indigo); border-color: var(--indigo); font-weight: 650; }
+    .view-body { min-height: 283px; margin-top: 24px; display: grid; }
+    .view-body > * { grid-area: 1 / 1; }
+    #data-view { opacity: 0; }
+    .letter { padding: 20px 10px; font-size: 36px; line-height: 1.45; }
+    .letter p + p { margin-top: 18px; }
+    .data-table { width: 100%; border-collapse: collapse; font-size: 32px; align-self: start; }
+    .data-table th, .data-table td { padding: 15px 17px; border-block-end: 2px solid var(--line); text-align: left; }
+    .data-table th { background: var(--dim); width: 190px; }
+    .trade .scene-head { margin: 0 0 20px; }
+    .trade .note { margin-bottom: 37px; }
+    .trade-grid { display: grid; grid-template-columns: 1fr 82px 1fr; gap: 24px; align-items: center; }
+    .trade-card { min-width: 0; min-height: 435px; }
+    .trade-card .document-name strong { font-size: 41px; }
+    .trade-card .project { font-size: 32px; margin: 23px 0; }
+    .trade-row { display: flex; justify-content: space-between; gap: 12px; font-size: 31px; padding: 12px 0; }
+    .trade-row strong { font-weight: 700; }
+    .trade-total { border-block-start: 2px solid var(--line); margin-top: 9px; }
+    .source-row { font-size: 29px; color: var(--indigo); margin-top: 17px; line-height: 1.25; }
+    .transfer-arrow { font-size: 62px; color: var(--indigo); text-align: center; }
+    .closing { display: flex; flex-direction: column; justify-content: center; }
+    .closing .mark { font-size: 144px; line-height: 1; margin-bottom: 52px; }
+    .motto { max-width: 1450px; font-size: 56px; line-height: 1.23; letter-spacing: -.022em; font-weight: 550; }
+    .motto span { display: block; }
+    .motto span + span { margin-top: 13px; }
+  </style>
+</head>
+<body>
+  <main id="explainer" data-composition-id="explainer" data-start="0" data-duration="37" data-width="1920" data-height="1080" data-fps="30">
+    <div id="messy" class="clip" data-composition-id="messy" data-composition-src="compositions/messy.html"
+      data-start="0" data-duration="5" data-width="1920" data-height="1080" data-track-kind="graphics" data-track-index="0"></div>
+    <div id="structure" class="clip" data-composition-id="structure" data-composition-src="compositions/structure.html"
+      data-start="5" data-duration="7" data-width="1920" data-height="1080" data-track-kind="graphics" data-track-index="0"></div>
+    <div id="clarify" class="clip" data-composition-id="clarify" data-composition-src="compositions/clarify.html"
+      data-start="12" data-duration="7" data-width="1920" data-height="1080" data-track-kind="graphics" data-track-index="0"></div>
+    <div id="views" class="clip" data-composition-id="views" data-composition-src="compositions/views.html"
+      data-start="19" data-duration="6" data-width="1920" data-height="1080" data-track-kind="graphics" data-track-index="0"></div>
+    <div id="trades" class="clip" data-composition-id="trades" data-composition-src="compositions/trades.html"
+      data-start="25" data-duration="7" data-width="1920" data-height="1080" data-track-kind="graphics" data-track-index="0"></div>
+    <div id="motto" class="clip" data-composition-id="motto" data-composition-src="compositions/motto.html"
+      data-start="32" data-duration="5" data-width="1920" data-height="1080" data-track-kind="graphics" data-track-index="0" data-hold></div>
+  </main>
+  <script>
+    window.kataExplainerSentence = 'mina can you book a room + collect agenda items by nov 28?';
+    window.__timelines = window.__timelines || {};
+    window.__timelines.explainer = gsap.timeline({ paused: true });
+  </script>
+</body>
+</html>

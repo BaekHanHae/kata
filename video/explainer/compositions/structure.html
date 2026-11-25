@@ -1,0 +1,33 @@
+<template>
+  <section id="root" class="scene mood-dim" data-composition-id="structure" data-width="1920" data-height="1080">
+    <div class="columns">
+      <div class="intro"><h2 class="scene-head">Give it<br>structure.</h2>
+        <p class="lede">Kata puts the details into a work order.</p></div>
+      <div class="card">
+        <div class="document-name"><strong>Prepare the kickoff</strong><span>Work order</span></div>
+        <p class="composer"><span id="typed-sentence"></span></p>
+        <dl class="fields">
+          <div class="field" id="field-assignee"><dt>Assignee</dt><dd>Mina</dd></div>
+          <div class="field" id="field-due"><dt>Due date</dt><dd>November 28</dd></div>
+          <div class="field" id="field-tasks"><dt>Tasks</dt><dd>Book a room · Collect agenda items</dd></div>
+        </dl>
+      </div>
+    </div>
+  </section>
+  <script>
+    const timeline = gsap.timeline({ paused: true });
+    const sentence = Array.from(window.kataExplainerSentence);
+    const typed = document.querySelector('#typed-sentence');
+    const progress = { letters: 0 };
+    timeline.to(progress, {
+      letters: sentence.length,
+      duration: 2.5,
+      ease: 'none',
+      onUpdate: () => { typed.textContent = sentence.slice(0, Math.floor(progress.letters)).join(''); },
+    }, 0.2);
+    timeline.fromTo('#field-assignee, #field-due, #field-tasks', { opacity: 0, x: 14 },
+      { opacity: 1, x: 0, duration: 0.28, stagger: 0.57, ease: 'power1.out' }, 3.05);
+    window.__timelines = window.__timelines || {};
+    window.__timelines.structure = timeline;
+  </script>
+</template>
