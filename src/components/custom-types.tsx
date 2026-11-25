@@ -224,14 +224,16 @@ export function TypeDialog({ dialog, panel, locale, entries, builtins, records, 
   </dialog>
 }
 
-export function CustomDocumentCard({ record }: { record: DocumentRecord }) {
+export function CustomDocumentCard({ record, onEdit }: { record: DocumentRecord; onEdit?: (field: Field) => void }) {
   const custom = customDocumentDetails(record.fields)
   if (!custom) return null
   return <article className="document-card custom-document-card">
     <div className="document-view"><p className="document-kicker">{custom.definition.name}</p><h3>{documentTitle(record)}</h3>
       <dl>{custom.definition.fields.map(field => {
         const value = Object.hasOwn(custom.values, field.name) ? custom.values[field.name] : undefined
-        return <div key={field.name}><dt>{field.name}</dt><dd>{Array.isArray(value) ? value.join(' · ') : String(value ?? '—')}</dd></div>
+        return <div key={field.name}><dt>{onEdit ? <button type="button" className="revision-field"
+          onClick={() => onEdit(field)}>{field.name}</button> : field.name}</dt>
+          <dd>{Array.isArray(value) ? value.join(' · ') : String(value ?? '—')}</dd></div>
       })}</dl>
     </div>
   </article>

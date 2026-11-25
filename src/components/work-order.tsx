@@ -4,7 +4,7 @@ import { splitList } from '../core/codec'
 import { documentAmounts as amounts, documentTitle, formatYen as yen, localDate, projectSummary, tradeLetter, workOrderLetter } from '../core/document-search'
 import { parseEstimateItems } from '../core/estimate-codec'
 import type { DocumentRecord } from '../core/store'
-import { estimateSchema, invoiceSchema, projectSchema, validate, workOrderSchema, type Candidates, type DraftType, type EstimateItem, type FieldIssue } from '../core/validator'
+import { estimateSchema, invoiceSchema, projectSchema, validate, workOrderSchema, type Candidates, type DraftType, type EstimateItem, type Field, type FieldIssue } from '../core/validator'
 import { Button } from './ui/button'
 
 const labels = {
@@ -177,11 +177,12 @@ export function ChoiceButtons({ choices, onSelect }: {
   </div>
 }
 
-export function StoredDocumentCard({ record, t, onViewChange, estimate }: {
+export function StoredDocumentCard({ record, t, onViewChange, estimate, onEdit }: {
   record: DocumentRecord
   estimate?: DocumentRecord
   t: { workOrder: string; projectOverview: string; estimate: string; invoice: string; documentView: string; dataView: string; passed: string; calculated: string; computedValue: string; expired: string; overdue: string; missingReference: string }
   onViewChange?: (dataView: boolean) => void
+  onEdit?: (field: Field) => void
 }) {
   const [dataView, setDataView] = useState(false)
   const changeView = (next: boolean) => {
@@ -232,7 +233,8 @@ export function StoredDocumentCard({ record, t, onViewChange, estimate }: {
             <tbody>
               {schema.fields.map(({ name }) => (
                 <tr key={name}>
-                  <th scope="row">{name}</th>
+                  <th scope="row">{onEdit ? <button type="button" className="revision-field" onClick={() =>
+                    onEdit(schema.fields.find(field => field.name === name)!)}>{name}</button> : name}</th>
                   <td>{hasAmounts && name === '항목' ? (
                     <ul>{lines.map((line, index) => <li key={index}>{line.품목}: {yen.format(line.단가)} × {line.수량}</li>)}</ul>
                   ) : isInvoice && name === '근거견적' ? referenceLabel
@@ -256,6 +258,8 @@ export function StoredDocumentCard({ record, t, onViewChange, estimate }: {
         ) : isProject ? <ProjectOverview fields={fields} /> : (
           <p className="work-letter" lang="ko">{workOrderLetter(fields)}</p>
         )}
+        {!dataView && onEdit && <div className="revision-field-list">{schema.fields.map(field =>
+          <Button key={field.name} type="button" variant="outline" onClick={() => onEdit(field)}>{field.name}</Button>)}</div>}
       </div>
     </article>
   )

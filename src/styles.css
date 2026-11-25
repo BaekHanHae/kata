@@ -470,3 +470,36 @@ dialog{color:var(--foreground)}.settings-dialog{width:100%;max-width:none;height
   .type-layout { grid-template-columns: minmax(0, 1fr); }
   .type-preview { position: static; }
 }
+
+.revision-field { text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.revision-field-list, .revision-money { display: flex; flex-wrap: wrap; gap: 8px; }
+.revision-field-list { margin-top: 16px; }
+.revision-controls {
+  margin-top: 4px;
+  padding: 10px 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card);
+}
+.revision-controls summary { cursor: pointer; font-weight: 600; padding-block: 4px; }
+.revision-editor, .revision-history { display: grid; gap: 10px; margin-block: 8px; }
+.revision-editor > button { justify-self: start; }
+.revision-editor > button[type=submit] { color: var(--primary-foreground); }
+.revision-editor h4, .revision-editor legend { font-weight: 600; }
+.revision-editor [aria-pressed=true] { border-color: var(--primary); background: var(--accent); color: var(--accent-foreground); }
+.revision-editor [role=alert] { color: var(--destructive); }
+.revision-editor :is(input, textarea, select) {
+  display: block;
+  min-width: 0;
+  width: 100%;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--background);
+}
+.revision-list, .revision-item { display: grid; gap: 8px; }
+.revision-item { border-left: 2px solid var(--border); padding: 8px; }
+.revision-money label { flex: 1 1 90px; }
+.revision-item button, .revision-list > button { justify-self: start; }
+.revision-history li { padding: 8px; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+.revision-history li > button { margin-top: 6px; }

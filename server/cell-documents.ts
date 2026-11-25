@@ -1,6 +1,8 @@
 import { canonicalFields, dependencyOrder, documentRefs, localSeedId, type CloudDocument, type PushResult } from '../src/core/sync-documents'
 import { estimateSchema, invoiceSchema, validate } from '../src/core/validator'
-import { customDefinitionType, customDocumentType, customRecordIssues, storageSchemas } from '../src/core/custom-type'
+import { customDefinitionType, customDocumentType, customRecordIssues } from '../src/core/custom-type'
+import { revisionData, revisionRecordIssues, revisionTransitionIssue, revisionType, storageSchemas } from '../src/core/revision'
+import type { DocumentRecord } from '../src/core/store'
 import type { CellDatabase } from './cell-storage'
 
 const maxFieldBytes = 64 * 1024
@@ -41,9 +43,22 @@ function indexDocuments(cell: CellDatabase, id?: string) {
 export async function pullDocuments(cell: CellDatabase) {
   const [, result] = await cell.batch([
     indexDocuments(cell),
-    { sql: `SELECT ${columns} FROM ${cell.table('documents')} ORDER BY created_at DESC, id DESC` },
+    { sql: `SELECT ${columns} FROM ${cell.table('documents')}
+      WHERE type <> ? OR id IN (
+        SELECT id FROM (
+          SELECT id, ROW_NUMBER() OVER (PARTITION BY json_extract(fields, '$.원본')
+            ORDER BY json_extract(fields, '$.차수') DESC, updated_at DESC, id DESC) AS position
+          FROM ${cell.table('documents')} WHERE type = ?
+        ) WHERE position = 1
+      ) ORDER BY created_at DESC, id DESC`, params: [revisionType, revisionType] },
   ])
   return (result.results ?? []).map(parseRow)
+}
+
+export async function pullRevisions(cell: CellDatabase, id?: string) {
+  const rows = await cell.rows(`SELECT ${columns} FROM ${cell.table('documents')} WHERE type = ?
+    ${id ? "AND json_extract(fields, '$.원본') = ?" : ''}`, id ? [revisionType, `doc:${id}`] : [revisionType])
+  return rows.map(parseRow)
 }
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
@@ -92,6 +107,9 @@ export function fieldIssues(type: string, fields: unknown): DocumentIssue[] {
   for (const field of customRecordIssues(type, fields)) {
     issues.push({ field, code: 'type', message: 'Invalid custom definition or value' })
   }
+  if (type === revisionType) {
+    for (const field of revisionRecordIssues(fields)) issues.push({ field, code: 'type', message: 'Invalid revision snapshot' })
+  }
   return issues
 }
 
@@ -99,11 +117,14 @@ export async function referenceIssues(cell: CellDatabase, type: string, fields: 
   const issues: DocumentIssue[] = []
   for (const ref of documentRefs(type, fields)) {
     const [target] = await cell.rows(`SELECT type, fields FROM ${cell.table('documents')} WHERE id = ?`, [ref.to])
-    const requiresEstimate = type === invoiceSchema.type_name && ref.field === '근거견적'
-    const requiresDefinition = type === customDocumentType && ref.field === '타입정의'
+    const revision = type === revisionType ? revisionData(fields) : undefined
+    const referenceType = revision?.타입 ?? type
+    const referenceField = revision ? ref.field.replace(/^snapshot:/, '') : ref.field
+    const requiresEstimate = referenceType === invoiceSchema.type_name && referenceField === '근거견적'
+    const requiresDefinition = referenceType === customDocumentType && referenceField === '타입정의'
     if (!target || (requiresEstimate && target.type !== estimateSchema.type_name)
       || (requiresDefinition && (target.type !== customDefinitionType
-        || canonicalFields(JSON.parse(String(target.fields)).정의) !== canonicalFields(fields.정의)))) {
+        || canonicalFields(JSON.parse(String(target.fields)).정의) !== canonicalFields((revision?.값 ?? fields).정의)))) {
       issues.push({ field: ref.field, code: 'reference', message: `referenced ${requiresEstimate ? 'estimate' : 'document'} not found in this cell` })
     }
   }
@@ -112,12 +133,18 @@ export async function referenceIssues(cell: CellDatabase, type: string, fields: 
 
 export async function readTypedDocuments(cell: CellDatabase, type: string, id?: string, after?: string, limit = 50) {
   const table = cell.table('documents')
+  const latest = `SELECT d.id, d.type, COALESCE(json_extract(head.fields, '$.값'), d.fields) AS fields,
+    d.created_at, COALESCE(head.updated_at, d.updated_at) AS updated_at
+    FROM ${table} AS d LEFT JOIN ${table} AS head ON head.id = (
+      SELECT r.id FROM ${table} AS r WHERE r.type = ? AND json_extract(r.fields, '$.원본') = 'doc:' || d.id
+      ORDER BY json_extract(r.fields, '$.차수') DESC, r.updated_at DESC, r.id DESC LIMIT 1
+    )`
   if (id) {
-    const [row] = await cell.rows(`SELECT ${columns} FROM ${table} WHERE type = ? AND id = ?`, [type, id])
+    const [row] = await cell.rows(`${latest} WHERE d.type = ? AND d.id = ?`, [revisionType, type, id])
     return { document: row ? parseRow(row) : null }
   }
-  const rows = await cell.rows(`SELECT ${columns} FROM ${table} WHERE type = ? AND id > ? ORDER BY id LIMIT ?`,
-    [type, after ?? '', String(limit + 1)])
+  const rows = await cell.rows(`${latest} WHERE d.type = ? AND d.id > ? ORDER BY d.id LIMIT ?`,
+    [revisionType, type, after ?? '', String(limit + 1)])
   return { documents: rows.slice(0, limit).map(parseRow), next: rows.length > limit ? String(rows[limit - 1].id) : null }
 }
 
@@ -134,6 +161,22 @@ export async function insertDocument(cell: CellDatabase, document: CloudDocument
     ? { id, status: 'skipped' }
     : { id, status: 'conflict', reason: 'Cell version retained' }
   if (existing) return fromDraft ? { id, status: 'conflict', reason: 'Document ID already exists' } : compare(existing)
+  if (type === revisionType) {
+    const revision = revisionData(fields)
+    const ids = [revision.원본.slice(4), revision.이전.slice(4)]
+    const mergedId = revision.합친개정?.slice(4)
+    const requested = mergedId ? [...ids, mergedId] : ids
+    const rows = await cell.rows(`SELECT ${columns} FROM ${documents} WHERE id IN (${requested.map(() => '?').join(', ')})`, requested)
+    const targets = new Map(rows.map(row => {
+      const doc = parseRow(row)
+      const record: DocumentRecord = { id: doc.id, type: doc.type, fields: doc.fields, createdAt: doc.created_at, updatedAt: doc.updated_at }
+      return [record.id, record]
+    }))
+    const root = targets.get(ids[0])
+    const parent = targets.get(ids[1])
+    const error = root && parent ? revisionTransitionIssue(root, parent, fields, mergedId ? targets.get(mergedId) : undefined) : 'parent'
+    if (error) return { id, status: 'rejected', reason: error }
+  }
 
   const refs = documentRefs(type, fields)
   const issues = await referenceIssues(cell, type, fields)
@@ -145,7 +188,7 @@ export async function insertDocument(cell: CellDatabase, document: CloudDocument
   const drafts = cell.table('drafts')
   const values = [id, type, String(version), encoded, created_at, updated_at]
   const valueSql = fromDraft ? `SELECT ?, ?, ?, ?, ?, ? FROM ${drafts} WHERE id = ?` : 'VALUES (?, ?, ?, ?, ?, ?)'
-  const typeStatements = [customDefinitionType, customDocumentType].includes(type)
+  const typeStatements = [customDefinitionType, customDocumentType, revisionType].includes(type)
     // Cells created before custom types were introduced also need these storage schemas.
     ? [{
       sql: `INSERT INTO ${cell.table('types')} (name, version, schema) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`,

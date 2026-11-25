@@ -1,6 +1,6 @@
 import { syncBatchSize } from '../src/core/sync-documents'
 import { createAuth } from './auth'
-import { pullDocuments, pushDocuments } from './cell-documents'
+import { pullDocuments, pullRevisions, pushDocuments } from './cell-documents'
 import { findCell, openCell, startCell, type CellEnv } from './cell-storage'
 
 const maxRequestLength = 3 * 1024 * 1024
@@ -30,7 +30,20 @@ export function cellApi(route: 'status' | 'start' | 'documents') {
       if (route === 'status') return json({ exists: !!entry })
       if (!entry) return json({ message: 'Start your cell first' }, 409)
       const database = openCell(env, entry.cellDbId)
-      if (method === 'GET') return json({ documents: await pullDocuments(database) })
+      if (method === 'GET') {
+        const query = new URL(request.url).searchParams
+        const history = query.get('history')
+        if (history !== null) {
+          if (!/^[a-zA-Z0-9_-]{1,128}$/.test(history)) return json({ message: 'Invalid document ID' }, 400)
+          return json({ documents: await pullRevisions(database, history) })
+        }
+        if (query.get('archive') === '1') {
+          const documents = await pullDocuments(database)
+          const records = new Map([...documents, ...await pullRevisions(database)].map(record => [record.id, record]))
+          return json({ documents: [...records.values()] })
+        }
+        return json({ documents: await pullDocuments(database) })
+      }
 
       if (Number(request.headers.get('Content-Length')) > maxRequestLength) return json({ message: 'Request too large' }, 413)
       const raw = await request.text()

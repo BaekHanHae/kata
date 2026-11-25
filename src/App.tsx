@@ -7,6 +7,7 @@ import { DocumentSearch } from './components/document-search'
 import { CellSyncCard, cellLabels } from './components/cell-sync'
 import { CellTokens, DraftInbox } from './components/cell-management'
 import { CustomDocumentCard, TypeDialog, typeLabels, type TypePanel } from './components/custom-types'
+import { RevisionPanel } from './components/revisions'
 import { authClient, type AuthSession } from './lib/auth-client'
 import { StoredDocumentCard, WorkOrderQuestions, workOrderLabels } from './components/work-order'
 import { firstExample, guideLabels, guideStateKey, secondExample, WorkOrderGuide, type Guide } from './components/work-order-guide'
@@ -16,8 +17,9 @@ import { extractInvoice } from './core/invoice-codec'
 import { useCellSync } from './core/cell-sync'
 import { customDefinitionType, customDocumentDetails, customDocumentType, latestDefinitions } from './core/custom-type'
 import { documentTitle } from './core/document-search'
-import { estimateReference, listDocuments, matchEstimate, MissingEstimateError, saveDocument, seedProjectOverview, type DocumentRecord } from './core/store'
+import { estimateReference, listVisibleDocuments, matchEstimate, MissingEstimateError, saveDocument, seedProjectOverview, type DocumentRecord } from './core/store'
 import { draftSchemas, estimateSchema, invoiceSchema, projectSchema, validate, workOrderSchema, type Candidates, type DraftType } from './core/validator'
+import { localSeedId } from './core/sync-documents'
 
 type Locale = 'en' | 'ko' | 'ja'
 type Theme = 'light dark' | 'light' | 'dark'
@@ -274,15 +276,16 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
   const customTypes = latestDefinitions(recent)
   const applySyncedDocuments = useCallback((records: DocumentRecord[]) => {
     if (!records.length) return
-    const updates = new Map(records.map(record => [record.id, record]))
-    setRecent(current => [...records, ...current.filter(record => !updates.has(record.id))]
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt)))
-    setMessages(current => current.map(message => {
-      if (message.kind !== 'saved-document') return message
-      const record = updates.get(message.record.id)
-      return record ? { ...message, record } : message
-    }))
-  }, [])
+    void listVisibleDocuments(accountId).then(visible => {
+      const updates = new Map(visible.map(record => [record.id, record]))
+      setRecent(visible)
+      setMessages(current => current.map(message => {
+        if (message.kind !== 'saved-document') return message
+        const record = updates.get(message.record.id)
+        return record ? { ...message, record } : message
+      }))
+    }).catch(() => setReadFailed(true))
+  }, [accountId])
   const cellSync = useCellSync(accountId, applySyncedDocuments)
   const openSettings = () => {
     settingsRef.current?.showModal()
@@ -297,7 +300,7 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
     let active = true
     seedProjectOverview(accountId).then(valid => {
       if (active) setSeedInvalid(!valid)
-      return listDocuments(accountId)
+      return listVisibleDocuments(accountId)
     }).then(records => {
       if (!active) return
       if (!localStorage.getItem(guideStateKey) && !records.some(record => record.type === workOrderSchema.type_name)) {
@@ -365,6 +368,12 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
     cellSync.sync()
   }
   const newDocument = () => setMessages([{ id: ++sequence.current, kind: 'text', role: 'assistant', text: 'empty' }])
+  function onRevisionSaved(record: DocumentRecord) {
+    setRecent(items => [record, ...items.filter(item => item.id !== record.id)])
+    setMessages(items => items.map(item => item.kind === 'saved-document' && item.record.id === record.id
+      ? { ...item, record } : item))
+    cellSync.sync()
+  }
   const saveDraft = async (message: DraftMessage) => {
     const { id, draftType: kind } = message
     const fields = draftFields(message)
@@ -457,13 +466,21 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
           {messages.map((message) => {
           if (message.kind === 'text') return <div key={message.id} className={`message ${message.role}`}><p>{message.role === 'assistant' && message.text in t ? t[message.text as keyof Copy] : message.text}</p></div>
           if (message.kind === 'document') return <DocumentCard key={message.id} kind={message.document} t={t} />
-          if (message.kind === 'saved-document' && message.record.type === customDocumentType) {
-            return <CustomDocumentCard key={message.id} record={message.record} />
+          if (message.kind === 'saved-document') {
+            const record = message.record
+            const cardProps = {
+              record, t, estimate: record.type === invoiceSchema.type_name
+                ? estimates.find(estimate => estimateReference(estimate) === record.fields.근거견적) : undefined,
+              onViewChange: guide?.step === 2 && guide.recordId === record.id
+                ? (dataView: boolean) => observeGuideView(record.id, dataView) : undefined,
+            }
+            if (record.id === localSeedId) return <StoredDocumentCard key={message.id} {...cardProps} />
+            return <RevisionPanel key={message.id} record={record} accountId={accountId}
+              synced={!!cellSync.state.exists} locale={locale} records={recentProps.recent} onSaved={onRevisionSaved}>
+              {onEdit => record.type === customDocumentType ? <CustomDocumentCard record={record} onEdit={onEdit} />
+                : <StoredDocumentCard {...cardProps} onEdit={onEdit} />}
+            </RevisionPanel>
           }
-          if (message.kind === 'saved-document') return <StoredDocumentCard key={message.id} record={message.record} t={t}
-            estimate={message.record.type === invoiceSchema.type_name
-              ? estimates.find(estimate => estimateReference(estimate) === message.record.fields.근거견적) : undefined}
-            onViewChange={guide?.step === 2 && guide.recordId === message.record.id ? dataView => observeGuideView(message.record.id, dataView) : undefined} />
           const issues = validate(draftSchemas[message.draftType].fields, draftFields(message))
             .map(issue => message.referenceFailed && issue.field.name === '근거견적'
               ? { ...issue, code: 'reference' as const } : issue)

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { cacheDocuments, listDocuments, type DocumentRecord } from './store'
+import { cacheDocuments, confirmRevisions, listBaseDocuments, listDocuments, pendingRevisions, type DocumentRecord } from './store'
 import { canonicalFields, dependencyOrder, localSeedId, syncBatchSize, type CloudDocument, type PushResult } from './sync-documents'
+import { revisionType } from './revision'
 
 type Report = { inserted: number; downloaded: number; conflicts: number; rejected: number }
 type SyncState = {
@@ -48,8 +49,8 @@ export function useCellSync(userId: string | undefined, onDocuments: (records: D
         const status = await call<{ exists: boolean }>('/api/cell/status')
         let exists = status.exists
         if (!exists) {
-          const guest = syncable(await listDocuments())
-          const own = syncable(await listDocuments(userId))
+          const guest = syncable(await listBaseDocuments())
+          const own = syncable(await listBaseDocuments(userId))
           const count = new Set([...guest, ...own].map(record => record.id)).size
           if (!start) {
             setState({ exists: false, count, busy: false })
@@ -64,20 +65,24 @@ export function useCellSync(userId: string | undefined, onDocuments: (records: D
           exists = (await call<{ exists: boolean }>('/api/cell/start', {})).exists
         }
         setState(current => ({ ...current, exists }))
-        const pull = async () => (await call<{ documents: CloudDocument[] }>('/api/documents')).documents.map(toLocal)
+        const pull = async () => (await call<{ documents: CloudDocument[] }>(transfer ? '/api/documents?archive=1' : '/api/documents')).documents.map(toLocal)
         const remote = await pull()
         signal.throwIfAborted()
         const downloaded = await cacheDocuments(userId, remote)
         onDocuments(downloaded)
         const indexed = new Map(remote.map(record => [record.id, canonicalFields(record)]))
-        const pending = dependencyOrder(syncable(await listDocuments(userId))
-          .filter(record => indexed.get(record.id) !== canonicalFields(record)))
+        const revisions = await pendingRevisions(userId)
+        const pending = dependencyOrder(syncable([...await listBaseDocuments(userId), ...revisions])
+          .filter(record => indexed.get(record.id) !== canonicalFields(toLocal(toCloud(record)))))
         const results: PushResult[] = []
         for (let i = 0; i < pending.length; i += syncBatchSize) {
           const batch = pending.slice(i, i + syncBatchSize).map(toCloud)
           results.push(...(await call<{ results: PushResult[] }>('/api/documents', { documents: batch })).results)
         }
         const conflicts = new Set(results.filter(result => result.status === 'conflict').map(result => result.id))
+        const accepted = new Set(results.filter(result => result.status === 'inserted' || result.status === 'skipped').map(result => result.id))
+        await confirmRevisions(revisions.filter(record => accepted.has(record.id)
+          || indexed.get(record.id) === canonicalFields(toLocal(toCloud(record)))), userId)
         if (conflicts.size) {
           const serverVersions = (await pull()).filter(record => conflicts.has(record.id))
           signal.throwIfAborted()
@@ -112,4 +117,11 @@ export function useCellSync(userId: string | undefined, onDocuments: (records: D
   }, [run, userId])
 
   return { state, start: () => run(true), sync: () => run(), refreshForTransfer: () => run(false, true) }
+}
+
+export async function fetchRevisionHistory(id: string, userId: string, signal: AbortSignal) {
+  const path = `/api/documents?history=${encodeURIComponent(id)}`
+  const result = await request<{ documents: CloudDocument[] }>(userId, signal, path)
+  signal.throwIfAborted()
+  await cacheDocuments(userId, result.documents.filter(doc => doc.type === revisionType).map(toLocal))
 }

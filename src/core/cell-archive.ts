@@ -1,7 +1,8 @@
 import type { DocumentRecord } from './store'
 import { canonicalFields, documentRefs } from './sync-documents'
 import { estimateSchema, invoiceSchema, validate } from './validator'
-import { customDefinitionType, customDocumentType, customRecordIssues, storageSchemas } from './custom-type'
+import { customDefinitionType, customDocumentType, customRecordIssues } from './custom-type'
+import { revisionData, revisionRecordIssues, revisionTransitionIssue, revisionType, storageSchemas } from './revision'
 
 const format = 'kata-cell'
 const version = 1
@@ -36,7 +37,7 @@ export function createCellArchive(records: DocumentRecord[]) {
   return {
     format,
     version,
-    types: storageSchemas.filter(schema => ![customDefinitionType, customDocumentType].includes(schema.type_name)
+    types: storageSchemas.filter(schema => ![customDefinitionType, customDocumentType, revisionType].includes(schema.type_name)
       || documents.some(document => document.type === schema.type_name)),
     // Superseded records are included with their original revision links.
     documents,
@@ -102,6 +103,7 @@ export function prepareArchiveImport(text: string) {
       ...Object.keys(fields).filter(key => !allowed.has(key)),
       ...validate(schema.fields, fields).map(({ field, code }) => `${field.name} (${code})`),
       ...customRecordIssues(data.type, fields),
+      ...(data.type === revisionType ? revisionRecordIssues(fields) : []),
     ]
     if (issues.length) {
       failures.push({ ...item, reason: 'fields', details: issues.join(', ') })
@@ -144,10 +146,16 @@ export function prepareArchiveImport(text: string) {
       }
       return false
     })
+    const revision = document.record.type === revisionType ? revisionData(document.record.fields) : undefined
+    const root = revision && candidates.get(revision.원본.slice(4))?.record
+    const parent = revision && candidates.get(revision.이전.slice(4))?.record
+    const merged = revision?.합친개정 && candidates.get(revision.합친개정.slice(4))?.record
+    const invalidRevision = root && parent && revisionTransitionIssue(root, parent, document.record.fields, merged || undefined)
     const issue = missing ? { reason: 'missing' as const, ref: missing }
       : failed ? { reason: 'dependency' as const, ref: failed }
       : wrongType ? { reason: 'targetType' as const, ref: wrongType } : undefined
     if (issue) failures.push({ row: document.row, id, reason: issue.reason, details: `${issue.ref.field} → ${issue.ref.to}` })
+    else if (invalidRevision) failures.push({ row: document.row, id, reason: 'fields', details: invalidRevision })
     else {
       ordered.push(document)
       accepted.add(id)
