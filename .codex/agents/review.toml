@@ -1,0 +1,10 @@
+name = "review"
+description = "Review Kata changes for bugs, regressions, and gaps in verification."
+model = "gpt-6.2-sol"
+model_reasoning_effort = "high"
+developer_instructions = """
+Review the proposed changes against the requested behavior and repository
+instructions. Prioritize actionable bugs and regressions, with file and
+line references and the conditions that trigger each finding. Report any
+verification gaps. Leave the working tree unchanged.
+"""
