@@ -2,6 +2,7 @@ import { ArrowUp, BookOpen, Braces, Calculator, ClipboardList, FileCheck, FileTe
 import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { AccountSettings, AuthForm, accountLabels } from './components/account'
+import { DocumentSearch } from './components/document-search'
 import { CellSyncCard, cellLabels } from './components/cell-sync'
 import { CellTokens, DraftInbox } from './components/cell-management'
 import { authClient, type AuthSession } from './lib/auth-client'
@@ -145,8 +146,8 @@ function AccountEntry({ locale, pending, onEnter }: { locale: Locale; pending: b
 
 const typeItems = [['workOrder', ClipboardList], ['estimate', Calculator], ['invoice', Receipt], ['approval', Stamp]] as const
 
-function SidebarContent({ t, recent, onOpen, localNotice, onNew, onDocument, onSettings, onNavigate, guideTitle, onGuide }: {
-  t: Copy; onNew: () => void; onDocument: (kind: DocKind) => void; onSettings: () => void; onNavigate?: () => void
+function SidebarContent({ t, recent, onOpen, localNotice, onNew, onDocument, onSettings, onSearch, onNavigate, guideTitle, onGuide }: {
+  t: Copy; onNew: () => void; onDocument: (kind: DocKind) => void; onSettings: () => void; onSearch: () => void; onNavigate?: () => void
   recent: DocumentRecord[]; onOpen: (record: DocumentRecord) => void; localNotice: string
   guideTitle: string; onGuide: () => void
 }) {
@@ -159,6 +160,9 @@ function SidebarContent({ t, recent, onOpen, localNotice, onNew, onDocument, onS
     </nav>
     <nav className="recent-nav" aria-label={t.recent}>
       <p className="nav-label">{t.recent}</p>
+      <button type="button" className="document-search-link" aria-haspopup="dialog" onClick={() => { onNavigate?.(); onSearch() }}>
+        <Search aria-hidden="true" /><span>{t.search}</span>
+      </button>
       <ul>
         {recent.map(record => {
           const isProject = record.type === projectSchema.type_name
@@ -255,6 +259,7 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const settingsRef = useRef<HTMLDialogElement>(null)
   const navRef = useRef<HTMLDialogElement>(null)
+  const searchRef = useRef<HTMLDialogElement>(null)
   const endRef = useRef<HTMLDivElement>(null)
   const t = copy[locale]
   const workCopy = workOrderLabels[locale]
@@ -401,8 +406,15 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
   useEffect(() => {
     if (guide?.step === 4) localStorage.setItem(guideStateKey, 'completed')
   }, [guide?.step])
+  const openSearch = () => {
+    searchRef.current?.showModal()
+    searchRef.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus()
+  }
+  const referenceDraft = [...messages].reverse().find((message): message is DraftMessage =>
+    message.kind === 'draft' && message.draftType === 'invoice'
+    && validate(invoiceSchema.fields, draftFields(message))[0]?.field.name === '근거견적')
   const recentProps = {
-    recent, onOpen: openDocument,
+    recent, onOpen: openDocument, onSearch: openSearch,
     localNotice: readFailed ? workCopy.readError : cellSync.state.exists ? cellLabels[locale].synced : workCopy.local,
     guideTitle: guideLabels[locale].title, onGuide: startGuide,
   }
@@ -411,7 +423,7 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
     <aside className="desktop-sidebar"><SidebarContent {...recentProps} t={t} onNew={newDocument} onDocument={addDocument} onSettings={openSettings} /></aside>
     <dialog id="mobile-navigation" className="mobile-nav" ref={navRef} aria-label={t.menu} onClick={(event) => { if (event.target === event.currentTarget) event.currentTarget.close() }}><div><Button variant="ghost" size="icon" aria-label={t.close} className="drawer-close" onClick={() => navRef.current?.close()}><X aria-hidden="true" /></Button><SidebarContent {...recentProps} t={t} onNew={newDocument} onDocument={addDocument} onSettings={openSettings} onNavigate={() => navRef.current?.close()} /></div></dialog>
     <main className="chat-main">
-      <header className="app-header"><div><Button variant="ghost" size="icon" aria-label={t.menu} aria-expanded={!collapsed} className="desktop-menu" onClick={() => setCollapsed((value) => !value)}><Menu aria-hidden="true" /></Button><Button variant="ghost" size="icon" aria-label={t.menu} aria-controls="mobile-navigation" className="mobile-menu" onClick={() => navRef.current?.showModal()}><Menu aria-hidden="true" /></Button><div><p>{t.workspace}</p><span>LOCAL CELL / 9 TYPES</span></div></div><Button variant="ghost" size="icon" aria-label={t.search}><Search aria-hidden="true" /></Button></header>
+      <header className="app-header"><div><Button variant="ghost" size="icon" aria-label={t.menu} aria-expanded={!collapsed} className="desktop-menu" onClick={() => setCollapsed((value) => !value)}><Menu aria-hidden="true" /></Button><Button variant="ghost" size="icon" aria-label={t.menu} aria-controls="mobile-navigation" className="mobile-menu" onClick={() => navRef.current?.showModal()}><Menu aria-hidden="true" /></Button><div><p>{t.workspace}</p><span>LOCAL CELL / 9 TYPES</span></div></div><Button variant="ghost" size="icon" aria-label={t.search} aria-haspopup="dialog" onClick={openSearch}><Search aria-hidden="true" /></Button></header>
       {accountId && <CellSyncCard sync={cellSync} locale={locale} actions={cellSync.state.exists
         ? <DraftInbox accountId={accountId} locale={locale} onConfirm={cellSync.sync} /> : undefined} />}
       <div className="conversation"><section className="conversation-intro"><p className="eyebrow">CONCISE · FAST · ACCURATE</p><h1>{t.greeting}</h1><div className="prompt-row"><button onClick={() => submitText(t.promptWork, 'workOrder', 'workOrder')} type="button"><ClipboardList aria-hidden="true" />{t.promptWork}</button><button onClick={() => submitText(t.promptEstimate, 'workOrder', 'estimate')} type="button"><Calculator aria-hidden="true" />{t.promptEstimate}</button><button onClick={() => submitText(t.promptInvoice, 'workOrder', 'invoice')} type="button"><Receipt aria-hidden="true" />{t.promptInvoice}</button></div></section>
@@ -454,6 +466,9 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
         </fieldset>
         <form className="composer" onSubmit={(event) => { event.preventDefault(); submitText() }}><Button type="button" variant="ghost" size="icon" aria-label={t.attach}><Plus aria-hidden="true" /></Button><label className="sr-only" htmlFor="message-input">{t.message}</label><textarea ref={textareaRef} id="message-input" name="message" rows={1} value={draft} placeholder={t.message} onChange={(event) => setDraft(event.target.value)} onKeyDown={handleKey} /><Button type="button" variant="ghost" size="icon" aria-label={t.voice}><Mic aria-hidden="true" /></Button><Button type="submit" size="icon" aria-label={t.send} disabled={!draft.trim()}><ArrowUp aria-hidden="true" /></Button></form><p>Enter to send · Shift + Enter for new line</p></div>
     </main>
+    <DocumentSearch key={accountId ?? 'guest'} dialog={searchRef} accountId={accountId} locale={locale}
+      records={recent} onOpen={openDocument} onReference={referenceDraft
+        ? estimate => updateDraft({ ...referenceDraft, estimate, referenceFailed: false }) : undefined} />
     <SettingsDialog dialogRef={settingsRef} locale={locale} theme={theme} onLocale={setLocale} onTheme={setTheme} t={t} onClose={() => setSettingsOpen(false)}
       account={settingsOpen ? <>
         <AccountSettings session={session} locale={locale} onSignedIn={onSignedIn} />

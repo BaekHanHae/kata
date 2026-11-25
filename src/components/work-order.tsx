@@ -1,6 +1,7 @@
 import { Braces, Calculator, ClipboardList, FileCheck, FileText, MessageCircleQuestion, Receipt } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 import { splitList } from '../core/codec'
+import { documentAmounts as amounts, documentTitle, formatYen as yen, localDate, projectSummary, tradeLetter, workOrderLetter } from '../core/document-search'
 import { parseEstimateItems } from '../core/estimate-codec'
 import type { DocumentRecord } from '../core/store'
 import { estimateSchema, invoiceSchema, projectSchema, validate, workOrderSchema, type Candidates, type DraftType, type EstimateItem, type FieldIssue } from '../core/validator'
@@ -145,13 +146,8 @@ function AnswerForm({ field, t, onAnswer }: {
       {field.type === 'status' ? (
         <fieldset>
           <legend id={id + '-label'}>{field.name}</legend>
-          <div className="ask-options">
-            {field.values?.map(value => (
-              <Button key={value} type="button" variant="outline" onClick={() => onAnswer(field.name, value)}>
-                {value}
-              </Button>
-            ))}
-          </div>
+          <ChoiceButtons choices={field.values?.map(value => ({ value, label: value })) ?? []}
+            onSelect={value => onAnswer(field.name, value)} />
         </fieldset>
       ) : (
         <>
@@ -168,6 +164,17 @@ function AnswerForm({ field, t, onAnswer }: {
       )}
     </form>
   )
+}
+
+export function ChoiceButtons({ choices, onSelect }: {
+  choices: { value: string; label: string }[]
+  onSelect: (value: string) => void
+}) {
+  return <div className="ask-options">
+    {choices.map(({ value, label }) => <Button key={value} type="button" variant="outline" onClick={() => onSelect(value)}>
+      {label}
+    </Button>)}
+  </div>
 }
 
 export function StoredDocumentCard({ record, t, onViewChange, estimate }: {
@@ -190,12 +197,13 @@ export function StoredDocumentCard({ record, t, onViewChange, estimate }: {
   const hasAmounts = isEstimate || isInvoice
   const schema = isProject ? projectSchema : isEstimate ? estimateSchema : isInvoice ? invoiceSchema : workOrderSchema
   const typeLabel = isProject ? t.projectOverview : isEstimate ? t.estimate : isInvoice ? t.invoice : t.workOrder
-  const title = String(isProject ? fields.이름 : hasAmounts ? fields.건명 : fields.제목)
+  const title = documentTitle(record)
   const Icon = isProject ? FileText : isEstimate ? Calculator : isInvoice ? Receipt : ClipboardList
   const { lines, total } = amounts(hasAmounts ? fields.항목 as EstimateItem[] : [])
   const expired = isEstimate && fields.상태 !== '승인' && String(fields.유효기한) < localDate()
   const overdue = isInvoice && fields.상태 !== '입금완료' && String(fields.입금기한) < localDate()
   const referenceLabel = estimate ? estimateLabel(estimate) : t.missingReference
+  const letter = hasAmounts ? tradeLetter(title, fields, isInvoice, referenceLabel) : undefined
   return (
     <article className={`document-card ${isProject ? 'saved-project-overview' : isEstimate ? 'saved-estimate' : isInvoice ? 'saved-invoice' : 'saved-work-order'}`} aria-labelledby={id}>
       <header className="doc-header">
@@ -235,50 +243,26 @@ export function StoredDocumentCard({ record, t, onViewChange, estimate }: {
             {hasAmounts && <tfoot><tr><th scope="row">합계 <span className="calculate-badge">{t.computedValue}</span></th>
               <td>{yen.format(total)}</td></tr></tfoot>}
           </table>
-        ) : hasAmounts ? (
+        ) : letter ? (
           <div className="work-letter estimate-letter" lang="ko">
-            <p>{String(fields.거래처)} 님</p>
-            <p>{title}에 대한 {isInvoice ? '청구' : '견적'}입니다.</p>
+            <p>{letter.salutation}</p>
+            <p>{letter.introduction}</p>
             <ul>{lines.map((line, index) => (
               <li key={index}>{line.품목}: {yen.format(line.단가)} × {line.수량} = {yen.format(line.subtotal)}</li>
             ))}</ul>
             <p>합계: <strong>{yen.format(total)}</strong> <span className="calculate-badge">{t.calculated}</span></p>
-            <p>{isInvoice
-              ? `청구일: ${fields.청구일}\n입금기한: ${fields.입금기한}\n근거 견적: ${referenceLabel}\n담당: ${fields.담당}`
-              : `유효기한: ${fields.유효기한}\n담당: ${fields.담당}`}</p>
+            <p>{letter.details}</p>
           </div>
         ) : isProject ? <ProjectOverview fields={fields} /> : (
-          <p className="work-letter" lang="ko">{`${fields.담당} 담당자님
-
-아래 작업의 진행 상황을 공유합니다.
-
-- 제목: ${fields.제목}
-- 기한: ${fields.기한}
-- 상태: ${fields.상태}
-
-확인 부탁드립니다.`}</p>
+          <p className="work-letter" lang="ko">{workOrderLetter(fields)}</p>
         )}
       </div>
     </article>
   )
 }
 
-const yen = new Intl.NumberFormat('en-JP', { style: 'currency', currency: 'JPY', maximumFractionDigits: 0 })
-
-function amounts(items: EstimateItem[]) {
-  const lines = items.map(item => ({ ...item, subtotal: BigInt(item.단가) * BigInt(item.수량) }))
-  return { lines, total: lines.reduce((sum, line) => sum + line.subtotal, 0n) }
-}
-
 function estimateLabel(estimate: DocumentRecord) {
   return `${estimate.fields.건명} · ${estimate.fields.거래처}`
-}
-
-function localDate() {
-  const now = new Date()
-  const month = String(now.getMonth() + 1).padStart(2, '0')
-  const day = String(now.getDate()).padStart(2, '0')
-  return `${now.getFullYear()}-${month}-${day}`
 }
 
 function ProjectOverview({ fields }: { fields: Candidates }) {
@@ -298,9 +282,7 @@ function ProjectOverview({ fields }: { fields: Candidates }) {
           </ul>
         </section>
       ) : null)}
-      <p className="work-letter">{`타겟: ${(fields.타겟 as string[]).join(', ')}
-현재 단계: ${fields.현재단계} · 공개 범위: ${fields.공개범위}
-갱신일: ${fields.갱신일}`}</p>
+      <p className="work-letter">{projectSummary(fields)}</p>
     </div>
   )
 }

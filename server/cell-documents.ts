@@ -15,9 +15,34 @@ function parseRow(row: Record<string, unknown>): CloudDocument {
   }
 }
 
+function indexDocuments(cell: CellDatabase, id?: string) {
+  const index = cell.table('index_values')
+  const docs = cell.table('documents')
+  const types = cell.table('types')
+  return {
+    sql: `INSERT INTO ${index} (doc_id, field, value)
+      SELECT d.id, item.key, item.value FROM ${docs} AS d
+      JOIN ${types} AS t ON t.name = d.type AND t.version = d.type_version
+      CROSS JOIN json_each(json_patch(d.fields, json_object('타입', d.type))) AS item
+      WHERE ${id === undefined ? `NOT EXISTS (
+        SELECT 1 FROM ${index} AS indexed WHERE indexed.doc_id = d.id AND indexed.field = '타입'
+      )` : 'd.id = ?'}
+      AND item.type = 'text' AND (item.key = '타입' OR EXISTS (
+        SELECT 1 FROM json_each(t.schema, '$.fields') AS f
+        WHERE json_extract(f.value, '$.name') = item.key
+          AND json_extract(f.value, '$.type') IN ('status', 'date', 'ref')
+      ))
+      ON CONFLICT(doc_id, field) DO NOTHING`,
+    params: id === undefined ? [] : [id],
+  }
+}
+
 export async function pullDocuments(cell: CellDatabase) {
-  const rows = await cell.rows(`SELECT ${columns} FROM ${cell.table('documents')} ORDER BY created_at DESC, id DESC`)
-  return rows.map(parseRow)
+  const [, result] = await cell.batch([
+    indexDocuments(cell),
+    { sql: `SELECT ${columns} FROM ${cell.table('documents')} ORDER BY created_at DESC, id DESC` },
+  ])
+  return (result.results ?? []).map(parseRow)
 }
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
@@ -118,6 +143,7 @@ export async function insertDocument(cell: CellDatabase, document: CloudDocument
       params: fromDraft ? [...values, id] : values,
     },
     { sql: `SELECT ${columns} FROM ${documents} WHERE id = ?`, params: [id] },
+    indexDocuments(cell, id),
     ...refs.map(({ field, to }) => ({
       sql: `INSERT INTO ${cell.table('relations')} (from_doc, field, to_doc)
         SELECT id, ?, ? FROM ${documents} WHERE id = ? AND type = ? AND fields = ? AND created_at = ? AND updated_at = ?
