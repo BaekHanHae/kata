@@ -1,6 +1,7 @@
 import type { DocumentRecord } from './store'
 import { canonicalFields, documentRefs } from './sync-documents'
-import { documentSchemas, estimateSchema, invoiceSchema, validate } from './validator'
+import { estimateSchema, invoiceSchema, validate } from './validator'
+import { customDefinitionType, customDocumentType, customRecordIssues, storageSchemas } from './custom-type'
 
 const format = 'kata-cell'
 const version = 1
@@ -25,7 +26,7 @@ function isTimestamp(value: unknown): value is string {
 
 export function createCellArchive(records: DocumentRecord[]) {
   const documents = records.map(({ id, type, fields, createdAt, updatedAt }) => {
-    const schema = documentSchemas.find(item => item.type_name === type)
+    const schema = storageSchemas.find(item => item.type_name === type)
     if (!schema) throw new Error('Unsupported stored document type')
     const values = Object.fromEntries(schema.fields
       .filter(field => Object.hasOwn(fields, field.name))
@@ -35,7 +36,8 @@ export function createCellArchive(records: DocumentRecord[]) {
   return {
     format,
     version,
-    types: documentSchemas,
+    types: storageSchemas.filter(schema => ![customDefinitionType, customDocumentType].includes(schema.type_name)
+      || documents.some(document => document.type === schema.type_name)),
     // Superseded records are included with their original revision links.
     documents,
     relations: documents.flatMap(({ id, type, fields }) =>
@@ -62,7 +64,7 @@ function readArchive(text: string) {
 
 export function prepareArchiveImport(text: string) {
   const { types, documents } = readArchive(text)
-  const supported = new Map(documentSchemas.map(schema => [schema.type_name, schema]))
+  const supported = new Map(storageSchemas.map(schema => [schema.type_name, schema]))
   const definitions = new Set(types.map(canonicalFields))
   const occurrences = new Map<string, number>()
   for (const raw of documents) {
@@ -99,6 +101,7 @@ export function prepareArchiveImport(text: string) {
     const issues = [
       ...Object.keys(fields).filter(key => !allowed.has(key)),
       ...validate(schema.fields, fields).map(({ field, code }) => `${field.name} (${code})`),
+      ...customRecordIssues(data.type, fields),
     ]
     if (issues.length) {
       failures.push({ ...item, reason: 'fields', details: issues.join(', ') })
@@ -130,8 +133,17 @@ export function prepareArchiveImport(text: string) {
     const document = candidates.get(id)!
     const missing = document.refs.find(ref => !occurrences.has(ref.to))
     const failed = document.refs.find(ref => !accepted.has(ref.to))
-    const wrongType = document.record.type === invoiceSchema.type_name
-      && document.refs.find(ref => ref.field === '근거견적' && candidates.get(ref.to)?.record.type !== estimateSchema.type_name)
+    const wrongType = document.refs.find(ref => {
+      const target = candidates.get(ref.to)?.record
+      if (document.record.type === invoiceSchema.type_name && ref.field === '근거견적') {
+        return target?.type !== estimateSchema.type_name
+      }
+      if (document.record.type === customDocumentType && ref.field === '타입정의') {
+        return target?.type !== customDefinitionType
+          || canonicalFields(target.fields.정의) !== canonicalFields(document.record.fields.정의)
+      }
+      return false
+    })
     const issue = missing ? { reason: 'missing' as const, ref: missing }
       : failed ? { reason: 'dependency' as const, ref: failed }
       : wrongType ? { reason: 'targetType' as const, ref: wrongType } : undefined

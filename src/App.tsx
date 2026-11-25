@@ -6,6 +6,7 @@ import { CellTransfer } from './components/cell-transfer'
 import { DocumentSearch } from './components/document-search'
 import { CellSyncCard, cellLabels } from './components/cell-sync'
 import { CellTokens, DraftInbox } from './components/cell-management'
+import { CustomDocumentCard, TypeDialog, typeLabels, type TypePanel } from './components/custom-types'
 import { authClient, type AuthSession } from './lib/auth-client'
 import { StoredDocumentCard, WorkOrderQuestions, workOrderLabels } from './components/work-order'
 import { firstExample, guideLabels, guideStateKey, secondExample, WorkOrderGuide, type Guide } from './components/work-order-guide'
@@ -13,6 +14,8 @@ import { ruleBasedCodec } from './core/codec'
 import { extractEstimate } from './core/estimate-codec'
 import { extractInvoice } from './core/invoice-codec'
 import { useCellSync } from './core/cell-sync'
+import { customDefinitionType, customDocumentDetails, customDocumentType, latestDefinitions } from './core/custom-type'
+import { documentTitle } from './core/document-search'
 import { estimateReference, listDocuments, matchEstimate, MissingEstimateError, saveDocument, seedProjectOverview, type DocumentRecord } from './core/store'
 import { draftSchemas, estimateSchema, invoiceSchema, projectSchema, validate, workOrderSchema, type Candidates, type DraftType } from './core/validator'
 
@@ -169,13 +172,14 @@ function SidebarContent({ t, recent, onOpen, localNotice, onNew, onDocument, onS
           const isProject = record.type === projectSchema.type_name
           const isEstimate = record.type === estimateSchema.type_name
           const isInvoice = record.type === invoiceSchema.type_name
-          const title = String(isProject ? record.fields.이름 : isEstimate || isInvoice ? record.fields.건명 : record.fields.제목)
+          const custom = record.type === customDocumentType ? customDocumentDetails(record.fields) : undefined
+          const title = documentTitle(record)
           return (
             <li key={record.id}>
               <button type="button" onClick={() => { onOpen(record); onNavigate?.() }}>
                 <span className="recent-dot pass" />
                 <span className="recent-title">{title}</span>
-                <span className="recent-type">{isProject ? t.projectOverview : isEstimate ? t.estimate : isInvoice ? t.invoice : t.workOrder}</span>
+                <span className="recent-type">{custom?.definition.name ?? (isProject ? t.projectOverview : isEstimate ? t.estimate : isInvoice ? t.invoice : t.workOrder)}</span>
               </button>
             </li>
           )
@@ -247,6 +251,7 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
   const [locale, setLocale] = useState<Locale>(() => (localStorage.getItem('kata-locale') as Locale) || 'en')
   const [theme, setTheme] = useState<Theme>(() => (localStorage.getItem('kata-theme') as Theme) || 'light dark')
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [typePanel, setTypePanel] = useState<TypePanel>({ mode: 'library' })
   const [messages, setMessages] = useState<Message[]>(initialMessages)
   const [draft, setDraft] = useState('')
   const [draftType, setDraftType] = useState<DraftType>('workOrder')
@@ -259,11 +264,14 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
   const pendingSaves = useRef(new Set<number>())
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const settingsRef = useRef<HTMLDialogElement>(null)
+  const typeRef = useRef<HTMLDialogElement>(null)
   const navRef = useRef<HTMLDialogElement>(null)
   const searchRef = useRef<HTMLDialogElement>(null)
   const endRef = useRef<HTMLDivElement>(null)
   const t = copy[locale]
   const workCopy = workOrderLabels[locale]
+  const typeCopy = typeLabels[locale]
+  const customTypes = latestDefinitions(recent)
   const applySyncedDocuments = useCallback((records: DocumentRecord[]) => {
     if (!records.length) return
     const updates = new Map(records.map(record => [record.id, record]))
@@ -280,6 +288,11 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
     settingsRef.current?.showModal()
     setSettingsOpen(true)
   }
+  const openTypes = (panel: TypePanel) => {
+    setTypePanel(panel)
+    settingsRef.current?.close()
+    typeRef.current?.showModal()
+  }
   useEffect(() => {
     let active = true
     seedProjectOverview(accountId).then(valid => {
@@ -292,7 +305,8 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
       }
       setRecent(current => {
         const known = new Set(current.map(record => record.id))
-        const supported = records.filter(record => [workOrderSchema.type_name, projectSchema.type_name, estimateSchema.type_name, invoiceSchema.type_name].includes(record.type))
+        const supported = records.filter(record => [workOrderSchema.type_name, projectSchema.type_name, estimateSchema.type_name,
+          invoiceSchema.type_name, customDefinitionType, customDocumentType].includes(record.type))
         return [...current, ...supported.filter(record => !known.has(record.id))]
       })
     }, () => { if (active) setReadFailed(true) })
@@ -339,6 +353,16 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
   const openDocument = (record: DocumentRecord) => {
     const id = ++sequence.current
     setMessages(items => [...items, { id, kind: 'saved-document', record }])
+  }
+  const onCustomSaved = (record: DocumentRecord) => {
+    setRecent(items => [record, ...items.filter(item => item.id !== record.id)])
+    if (record.type === customDocumentType) {
+      typeRef.current?.close()
+      openDocument(record)
+    } else {
+      setTypePanel({ mode: 'library' })
+    }
+    cellSync.sync()
   }
   const newDocument = () => setMessages([{ id: ++sequence.current, kind: 'text', role: 'assistant', text: 'empty' }])
   const saveDraft = async (message: DraftMessage) => {
@@ -415,7 +439,7 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
     message.kind === 'draft' && message.draftType === 'invoice'
     && validate(invoiceSchema.fields, draftFields(message))[0]?.field.name === '근거견적')
   const recentProps = {
-    recent, onOpen: openDocument, onSearch: openSearch,
+    recent: recent.filter(record => record.type !== customDefinitionType), onOpen: openDocument, onSearch: openSearch,
     localNotice: readFailed ? workCopy.readError : cellSync.state.exists ? cellLabels[locale].synced : workCopy.local,
     guideTitle: guideLabels[locale].title, onGuide: startGuide,
   }
@@ -433,6 +457,9 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
           {messages.map((message) => {
           if (message.kind === 'text') return <div key={message.id} className={`message ${message.role}`}><p>{message.role === 'assistant' && message.text in t ? t[message.text as keyof Copy] : message.text}</p></div>
           if (message.kind === 'document') return <DocumentCard key={message.id} kind={message.document} t={t} />
+          if (message.kind === 'saved-document' && message.record.type === customDocumentType) {
+            return <CustomDocumentCard key={message.id} record={message.record} />
+          }
           if (message.kind === 'saved-document') return <StoredDocumentCard key={message.id} record={message.record} t={t}
             estimate={message.record.type === invoiceSchema.type_name
               ? estimates.find(estimate => estimateReference(estimate) === message.record.fields.근거견적) : undefined}
@@ -464,14 +491,18 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
               <span>{t[kind]}</span>
             </label>
           ))}
+          {customTypes.map(entry => <Button key={entry.definition.key} type="button" variant="outline"
+            onClick={() => openTypes({ mode: 'write', entry })}>{entry.definition.name}</Button>)}
+          <Button type="button" variant="ghost" onClick={() => openTypes({ mode: 'new' })}><Plus aria-hidden="true" />{typeCopy.newType}</Button>
         </fieldset>
         <form className="composer" onSubmit={(event) => { event.preventDefault(); submitText() }}><Button type="button" variant="ghost" size="icon" aria-label={t.attach}><Plus aria-hidden="true" /></Button><label className="sr-only" htmlFor="message-input">{t.message}</label><textarea ref={textareaRef} id="message-input" name="message" rows={1} value={draft} placeholder={t.message} onChange={(event) => setDraft(event.target.value)} onKeyDown={handleKey} /><Button type="button" variant="ghost" size="icon" aria-label={t.voice}><Mic aria-hidden="true" /></Button><Button type="submit" size="icon" aria-label={t.send} disabled={!draft.trim()}><ArrowUp aria-hidden="true" /></Button></form><p>Enter to send · Shift + Enter for new line</p></div>
     </main>
     <DocumentSearch key={accountId ?? 'guest'} dialog={searchRef} accountId={accountId} locale={locale}
-      records={recent} onOpen={openDocument} onReference={referenceDraft
+      records={recentProps.recent} onOpen={openDocument} onReference={referenceDraft
         ? estimate => updateDraft({ ...referenceDraft, estimate, referenceFailed: false }) : undefined} />
     <SettingsDialog dialogRef={settingsRef} locale={locale} theme={theme} onLocale={setLocale} onTheme={setTheme} t={t} onClose={() => setSettingsOpen(false)}
       account={<>
+        <Button type="button" variant="outline" onClick={() => openTypes({ mode: 'library' })}>{typeCopy.types}</Button>
         {settingsOpen && <>
           <AccountSettings session={session} locale={locale} onSignedIn={onSignedIn} />
           {accountId && cellSync.state.exists && <CellTokens accountId={accountId} locale={locale} />}
@@ -481,6 +512,12 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
             || await cellSync.refreshForTransfer() === true}
           onImported={records => { applySyncedDocuments(records); cellSync.sync() }} />
       </>} />
+    <TypeDialog dialog={typeRef} panel={typePanel} locale={locale} entries={customTypes} records={recent}
+      accountId={accountId} onPanel={setTypePanel} onSaved={onCustomSaved}
+      builtins={[
+        { name: t.workOrder, fields: workOrderSchema.fields }, { name: t.estimate, fields: estimateSchema.fields },
+        { name: t.invoice, fields: invoiceSchema.fields }, { name: t.approval, fields: [] },
+      ]} />
   </div>
 }
 

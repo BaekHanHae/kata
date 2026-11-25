@@ -1,5 +1,6 @@
 import { canonicalFields, dependencyOrder, documentRefs, localSeedId, type CloudDocument, type PushResult } from '../src/core/sync-documents'
-import { documentSchemas, estimateSchema, invoiceSchema, validate } from '../src/core/validator'
+import { estimateSchema, invoiceSchema, validate } from '../src/core/validator'
+import { customDefinitionType, customDocumentType, customRecordIssues, storageSchemas } from '../src/core/custom-type'
 import type { CellDatabase } from './cell-storage'
 
 const maxFieldBytes = 64 * 1024
@@ -71,7 +72,7 @@ export function decode(value: unknown): CloudDocument | string {
 export type DocumentIssue = { field: string | null; code: string; message: string }
 
 export function fieldIssues(type: string, fields: unknown): DocumentIssue[] {
-  const schema = documentSchemas.find(item => item.type_name === type)
+  const schema = storageSchemas.find(item => item.type_name === type)
   if (!schema) return [{ field: null, code: 'type', message: 'Unsupported document type' }]
   if (!isRecord(fields)) return [{ field: null, code: 'type', message: 'Fields must be an object' }]
   if (new TextEncoder().encode(JSON.stringify(fields)).length > maxFieldBytes) {
@@ -88,15 +89,21 @@ export function fieldIssues(type: string, fields: unknown): DocumentIssue[] {
     issues.push({ field: field.name, code, message: items?.length
       ? items.map(item => `Item ${item.index + 1}: invalid ${item.part}`).join('; ') : message })
   }
+  for (const field of customRecordIssues(type, fields)) {
+    issues.push({ field, code: 'type', message: 'Invalid custom definition or value' })
+  }
   return issues
 }
 
 export async function referenceIssues(cell: CellDatabase, type: string, fields: CloudDocument['fields']) {
   const issues: DocumentIssue[] = []
   for (const ref of documentRefs(type, fields)) {
-    const [target] = await cell.rows(`SELECT type FROM ${cell.table('documents')} WHERE id = ?`, [ref.to])
+    const [target] = await cell.rows(`SELECT type, fields FROM ${cell.table('documents')} WHERE id = ?`, [ref.to])
     const requiresEstimate = type === invoiceSchema.type_name && ref.field === '근거견적'
-    if (!target || (requiresEstimate && target.type !== estimateSchema.type_name)) {
+    const requiresDefinition = type === customDocumentType && ref.field === '타입정의'
+    if (!target || (requiresEstimate && target.type !== estimateSchema.type_name)
+      || (requiresDefinition && (target.type !== customDefinitionType
+        || canonicalFields(JSON.parse(String(target.fields)).정의) !== canonicalFields(fields.정의)))) {
       issues.push({ field: ref.field, code: 'reference', message: `referenced ${requiresEstimate ? 'estimate' : 'document'} not found in this cell` })
     }
   }
@@ -133,11 +140,19 @@ export async function insertDocument(cell: CellDatabase, document: CloudDocument
   if (issues.length) return { id, status: 'rejected', reason: issues.map(issue => `${issue.field}: ${issue.message}`).join(', ') }
 
   const encoded = canonicalFields(fields)
-  const version = documentSchemas.find(schema => schema.type_name === type)!.type_version
+  const schema = storageSchemas.find(schema => schema.type_name === type)!
+  const version = schema.type_version
   const drafts = cell.table('drafts')
   const values = [id, type, String(version), encoded, created_at, updated_at]
   const valueSql = fromDraft ? `SELECT ?, ?, ?, ?, ?, ? FROM ${drafts} WHERE id = ?` : 'VALUES (?, ?, ?, ?, ?, ?)'
-  const [insert, selected] = await cell.batch([
+  const typeStatements = [customDefinitionType, customDocumentType].includes(type)
+    // Cells created before custom types were introduced also need these storage schemas.
+    ? [{
+      sql: `INSERT INTO ${cell.table('types')} (name, version, schema) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`,
+      params: [type, String(version), JSON.stringify(schema)],
+    }] : []
+  const [insert, selected] = (await cell.batch([
+    ...typeStatements,
     {
       sql: `INSERT INTO ${documents} (id, type, type_version, fields, created_at, updated_at) ${valueSql} ON CONFLICT(id) DO NOTHING`,
       params: fromDraft ? [...values, id] : values,
@@ -156,7 +171,7 @@ export async function insertDocument(cell: CellDatabase, document: CloudDocument
       )`,
       params: [id, id, type, encoded, created_at, updated_at],
     }] : []),
-  ])
+  ])).slice(typeStatements.length)
   if (insert.meta?.changes) return { id, status: 'inserted' }
   const row = selected.results?.[0]
   if (fromDraft && !row) return { id, status: 'rejected', reason: 'Draft is no longer pending' }

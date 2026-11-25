@@ -1,4 +1,5 @@
 import type { DocumentRecord } from './store'
+import { customDocumentDetails, customDocumentType } from './custom-type'
 import { documentSchemas, estimateSchema, invoiceSchema, isIsoDate, projectSchema, workOrderSchema, type Candidates, type EstimateItem } from './validator'
 
 export type SearchCondition = {
@@ -22,7 +23,12 @@ export function documentAmounts(items: EstimateItem[]) {
   return { lines, total: lines.reduce((sum, line) => sum + line.subtotal, 0n) }
 }
 
-export const documentTitle = ({ fields }: DocumentRecord) => String(fields.이름 ?? fields.건명 ?? fields.제목 ?? '')
+export function documentTitle({ type, fields }: DocumentRecord) {
+  const custom = type === customDocumentType ? customDocumentDetails(fields) : undefined
+  if (!custom) return String(fields.이름 ?? fields.건명 ?? fields.제목 ?? '')
+  const firstWord = custom.definition.fields.find(field => field.type === 'word' && custom.values[field.name])
+  return firstWord ? String(custom.values[firstWord.name]) : custom.definition.name
+}
 export const isMoneyType = (type: string) => type === estimateSchema.type_name || type === invoiceSchema.type_name
 export const normalizeSearch = (text: string) => text.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim()
 
@@ -60,6 +66,19 @@ export function projectSummary(fields: Candidates) {
 
 export function toSearchEntry(record: DocumentRecord): SearchEntry {
   const { id, type, fields, updatedAt } = record
+  const custom = type === customDocumentType ? customDocumentDetails(fields) : undefined
+  if (custom) {
+    const title = documentTitle(record)
+    const indexValues: Record<string, string> = { 타입: custom.definition.name }
+    const text = [title, custom.definition.name]
+    for (const field of custom.definition.fields) {
+      const value = custom.values[field.name]
+      if (typeof value === 'string' || typeof value === 'number') text.push(String(value))
+      if (Array.isArray(value)) text.push(value.join(' '))
+      if (typeof value === 'string' && ['date', 'status', 'ref'].includes(field.type)) indexValues[field.name] = value
+    }
+    return { id, type: custom.definition.name, title, updatedAt, plainText: normalizeSearch(text.join(' ')), indexValues }
+  }
   const schema = documentSchemas.find(item => item.type_name === type)
   const indexValues: Record<string, string> = { 타입: type }
   const title = documentTitle(record)

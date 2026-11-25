@@ -1,6 +1,7 @@
 import projectSeed from '../../project-kata.json'
 import { prepareArchiveImport } from './cell-archive'
-import { localSeedId } from './sync-documents'
+import { canonicalFields, documentRefs, localSeedId, replaceDocumentRef } from './sync-documents'
+import { customDefinitionType, customDocumentType, definitionError, latestDefinitions, normalizedName, readDefinition, type CustomDefinition } from './custom-type'
 import { searchEntries, toSearchEntry, type SearchEntry, type SearchQuery } from './document-search'
 import { draftSchemas, estimateSchema, projectSchema, validate, type Candidates, type DraftType } from './validator'
 
@@ -77,10 +78,9 @@ async function transaction<T>(
 }
 
 function writeRecord(tx: IDBTransaction, record: DocumentRecord, replace = false) {
-  const entry = toSearchEntry(record)
   const store = tx.objectStore(storeName)
   const request = replace ? store.put(record) : store.add(record)
-  tx.objectStore(indexName).put(entry)
+  if (record.type !== customDefinitionType) tx.objectStore(indexName).put(toSearchEntry(record))
   return request
 }
 
@@ -144,6 +144,55 @@ export async function listDocuments(accountId?: string): Promise<DocumentRecord[
   return records.sort((a, b) => b.createdAt.localeCompare(a.createdAt))
 }
 
+export async function saveCustomDefinition(definition: CustomDefinition, accountId?: string) {
+  const problem = definitionError(definition)
+  if (problem) throw new Error(problem)
+  let saved: DocumentRecord | undefined
+  await transaction('readwrite', tx => {
+    const request = tx.objectStore(storeName).getAll()
+    request.onsuccess = () => {
+      const types = latestDefinitions(request.result)
+      if (types.some(item => item.definition.key !== definition.key
+        && normalizedName(item.definition.name) === normalizedName(definition.name))) return
+      const revision = (types.find(item => item.definition.key === definition.key)?.definition.revision ?? 0) + 1
+      saved = customRecord(customDefinitionType, { 정의: { ...definition, revision } })
+      writeRecord(tx, saved)
+    }
+    return request
+  }, accountId)
+  if (!saved) throw new Error('duplicate')
+  return saved
+}
+
+function customRecord(type: string, fields: Candidates): DocumentRecord {
+  if (new TextEncoder().encode(JSON.stringify(fields)).length > 64 * 1024) throw new Error('size')
+  const now = new Date().toISOString()
+  return { id: crypto.randomUUID(), type, fields, createdAt: now, updatedAt: now }
+}
+
+export async function saveCustomDocument(definition: DocumentRecord, values: Candidates, accountId?: string) {
+  const schema = readDefinition(definition.fields.정의)
+  if (definition.type !== customDefinitionType || !schema || validate(schema.fields, values).length) throw new Error('Invalid document')
+  const filtered = Object.fromEntries(schema.fields.filter(field => Object.hasOwn(values, field.name))
+    .map(field => [field.name, values[field.name]]))
+  const record = customRecord(customDocumentType, { 타입정의: `doc:${definition.id}`, 정의: schema, 값: filtered })
+  let saved = false
+  await transaction('readwrite', tx => {
+    const request = tx.objectStore(storeName).getAll()
+    request.onsuccess = () => {
+      const targets = new Map((request.result as DocumentRecord[]).map(item => [item.id, item]))
+      const target = targets.get(definition.id)
+      if (target?.type !== customDefinitionType || canonicalFields(target.fields.정의) !== canonicalFields(schema)
+        || documentRefs(record.type, record.fields).some(ref => !targets.has(ref.to) || ref.to === localSeedId)) return
+      writeRecord(tx, record)
+      saved = true
+    }
+    return request
+  }, accountId)
+  if (!saved) throw new Error('reference')
+  return record
+}
+
 export async function cacheDocuments(accountId: string, records: DocumentRecord[], replace = false) {
   const changed: DocumentRecord[] = []
   await transaction('readwrite', tx => {
@@ -173,7 +222,7 @@ export async function importCellArchive(text: string, accountId?: string) {
       continue
     }
     const fields = { ...record.fields }
-    for (const { field, to } of refs) fields[field] = `doc:${mapped.get(to)}`
+    for (const { field, to } of refs) replaceDocumentRef(record.type, fields, field, `doc:${mapped.get(to)}`)
     try {
       const saved = await appendImportedDocument({ ...record, fields }, originalIds, accountId)
       inserted.push(saved)

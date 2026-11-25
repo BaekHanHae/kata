@@ -3,8 +3,8 @@ import project from '../../schema-project.json'
 import estimate from '../../schema-estimate.json'
 import invoice from '../../schema-invoice.json'
 
-type FieldType = 'word' | 'person' | 'date' | 'status' | 'list' | 'ref' | 'text' | 'items'
-type Field = {
+export type FieldType = 'word' | 'person' | 'date' | 'status' | 'list' | 'ref' | 'text' | 'items' | 'number' | 'object'
+export type Field = {
   name: string
   type: FieldType
   required: boolean
@@ -49,7 +49,7 @@ export function isIsoDate(value: string): boolean {
 export function validate(fields: readonly Field[], candidates: Candidates): FieldIssue[] {
   const issues: FieldIssue[] = []
   for (const field of fields) {
-    const value = candidates[field.name]
+    const value = Object.hasOwn(candidates, field.name) ? candidates[field.name] : undefined
     const empty = value == null || (typeof value === 'string' && !value.trim())
       || (Array.isArray(value) && value.length === 0)
     if (empty) {
@@ -60,6 +60,12 @@ export function validate(fields: readonly Field[], candidates: Candidates): Fiel
       if (!Array.isArray(value) || !value.every(item => typeof item === 'string' && item.trim())) {
         issues.push({ field, code: 'type' })
       }
+      continue
+    }
+    if (field.type === 'number' || field.type === 'object') {
+      const valid = field.type === 'number' ? typeof value === 'number' && Number.isFinite(value)
+        : typeof value === 'object' && !Array.isArray(value)
+      if (!valid) issues.push({ field, code: 'type' })
       continue
     }
     if (field.type === 'items') {
