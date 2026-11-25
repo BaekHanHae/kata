@@ -5,8 +5,8 @@ import { ruleBasedCodec } from '../../src/core/codec'
 import { validate, workOrderSchema, type Candidates } from '../../src/core/validator'
 import { firstExample, secondExample } from '../../src/core/work-order-examples'
 import { faq, fieldLabels, labels, locales, plans, text, type Locale } from './copy'
-import { articles, docPath, groups } from './docs'
-import { examples } from './showcase'
+import { articles, docPath, groups, tradeFieldLabels } from './docs'
+import { examples, tradeClient, tradeDocuments, tradeItems, tradeName, tradeSource, tradeTotal } from './showcase'
 
 const appUrl = 'https://kata-13u.pages.dev'
 type Theme = 'system' | 'light' | 'dark'
@@ -30,6 +30,12 @@ function StoredFields({ fields, t }: { fields: Candidates; t: Translator }) {
     </div>)}
   </dl>
 }
+
+const demoExamples = [
+  [labels.complete, firstExample],
+  [labels.reordered, '할일: 원고 검토, 표 확인; 담당은 나; 기한은 2026-11-29; 제목: 안내문 교정'],
+  [labels.missing, secondExample],
+] as const
 
 function Demo({ t }: { t: Translator }) {
   const [input, setInput] = useState('')
@@ -57,6 +63,10 @@ function Demo({ t }: { t: Translator }) {
     <h2>{t(labels.demo)}</h2>
     <form action="/" method="post" onSubmit={run}>
       <fieldset disabled={!ready}>
+        <div className="actions">
+          {demoExamples.map(([label, example]) => <button type="button" className="button outline"
+            key={example} onClick={() => insert(example)}>{t(label)}</button>)}
+        </div>
         <label htmlFor="work-order">{t(labels.input)}</label>
         <textarea id="work-order" name="work-order" ref={inputRef} required rows={4}
           aria-describedby="demo-hint" lang="ko" value={input}
@@ -68,8 +78,6 @@ function Demo({ t }: { t: Translator }) {
           }} />
         <p id="demo-hint" className="muted small">{t(labels.hint)}</p>
         <div className="actions">
-          <button type="button" className="button outline" onClick={() => insert(firstExample)}>{t(labels.complete)}</button>
-          <button type="button" className="button outline" onClick={() => insert(secondExample)}>{t(labels.missing)}</button>
           <button type="submit" className="button primary">{t(labels.check)}</button>
         </div>
       </fieldset>
@@ -94,6 +102,34 @@ function Demo({ t }: { t: Translator }) {
   </div>
 }
 
+const yen = new Intl.NumberFormat('en-JP', { style: 'currency', currency: 'JPY', maximumFractionDigits: 0 })
+
+function TradeShowcase({ t, dataView }: { t: Translator; dataView: boolean }) {
+  return <>
+    <p className="small muted">{t(labels.fictionalTrade)} <a href={tradeSource}>{t(labels.exampleSource)}</a></p>
+    <div className="grid gap-4 md:grid-cols-2">
+      {tradeDocuments.map(entry => <article key={entry.id} id={entry.id} className="panel">
+        <h3>{t(entry.type)}</h3>
+        <p>{t(tradeName)} · {t(entry.state)}</p>
+        <dl className={dataView ? 'field-list' : undefined}>
+          <div><dt>{t(labels.client)}</dt><dd>{t(tradeClient)}</dd></div>
+          {entry.dates.map(([label, date]) => <div key={date}><dt>{t(label)}</dt><dd><time dateTime={date}>{date}</time></dd></div>)}
+          {entry.source && <div><dt>{t(labels.sourceEstimate)}</dt><dd><a href={`#${entry.source}`}>
+            {dataView ? `doc:${entry.source}` : t(tradeDocuments[0].type)}
+          </a></dd></div>}
+          {dataView && tradeItems.map(item => <div key={t(item.name)}>
+            <dt>{t(item.name)}</dt><dd>{item.quantity} × {yen.format(item.price)} = {yen.format(item.quantity * item.price)}</dd>
+          </div>)}
+          <div><dt>{t(labels.total)}</dt><dd>{yen.format(tradeTotal)}</dd></div>
+        </dl>
+        {!dataView && <ul>{tradeItems.map(item => <li key={t(item.name)}>
+          {t(item.name)} · {item.quantity} × {yen.format(item.price)}
+        </li>)}</ul>}
+      </article>)}
+    </div>
+  </>
+}
+
 function Showcase({ t }: { t: Translator }) {
   const [dataView, setDataView] = useState(false)
   return <section className="section wrap">
@@ -111,9 +147,11 @@ function Showcase({ t }: { t: Translator }) {
             <button type="button" className="tab" aria-pressed={dataView} onClick={() => setDataView(true)}>{t(labels.dataView)}</button>
           </div>
         </div>
-        <h3>{t(item.title)}</h3>
-        {dataView ? <dl className="field-list">{item.fields.map(([key, value], fieldIndex) =>
-          <div key={t(key)} className={index === 2 && fieldIndex === 1 ? 'approval-decision' : undefined}><dt>{t(key)}</dt><dd>{t(value)}</dd></div>)}</dl> : <p>{t(item.document)}</p>}
+        {'title' in item && item.title && item.fields && item.document ? <>
+          <h3>{t(item.title)}</h3>
+          {dataView ? <dl className="field-list">{item.fields.map(([key, value], fieldIndex) =>
+            <div key={t(key)} className={index === 2 && fieldIndex === 1 ? 'approval-decision' : undefined}><dt>{t(key)}</dt><dd>{t(value)}</dd></div>)}</dl> : <p>{t(item.document)}</p>}
+        </> : <TradeShowcase t={t} dataView={dataView} />}
       </Tabs.Content>)}
     </Tabs.Root>
   </section>
@@ -178,6 +216,15 @@ function Docs({ t, path }: { t: Translator; path: string }) {
     <article className="doc-body">
       <h1>{t(article.title)}</h1>
       {article.paragraphs.map(paragraph => <p key={t(paragraph)}>{t(paragraph)}</p>)}
+      {article.typeGuide && <>
+        <h2>{t(labels.requiredFields)}</h2>
+        <ul>{article.typeGuide.schema.fields.filter(field => field.required).map(field =>
+          <li key={field.name}>{t(tradeFieldLabels[field.name])}</li>)}</ul>
+        <h2>{t(labels.exampleInput)}</h2>
+        <div className="panel guide-example" lang="ko"><p>{article.typeGuide.example}</p></div>
+        <h2>{t(labels.pitfalls)}</h2>
+        {article.typeGuide.pitfalls.map(paragraph => <p key={t(paragraph)}>{t(paragraph)}</p>)}
+      </>}
       {(!article.slug || article.slug === 'work-order') && <div className="panel guide-example" lang="ko">
         <p>{firstExample}</p>
         {!article.slug && <p>{secondExample}</p>}

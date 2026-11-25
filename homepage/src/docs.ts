@@ -1,6 +1,18 @@
+import estimateSchema from '../../schema-estimate.json' with { type: 'json' }
+import invoiceSchema from '../../schema-invoice.json' with { type: 'json' }
 import type { Localized } from './copy'
 
-type Article = { slug: string; title: Localized; paragraphs: Localized[] }
+type Article = { slug: string; title: Localized; paragraphs: Localized[]; typeGuide?: {
+  schema: typeof estimateSchema | typeof invoiceSchema; example: string; pitfalls: Localized[]
+} }
+
+export const tradeFieldLabels: Record<string, Localized> = {
+  건명: ['Title', '건명', '件名'], 거래처: ['Client', '거래처', '取引先'],
+  담당: ['Assignee', '담당', '担当者'], 상태: ['Status', '상태', '状態'],
+  유효기한: ['Valid until', '유효기한', '有効期限'], 항목: ['Items', '항목', '明細'],
+  청구일: ['Issue date', '청구일', '請求日'], 입금기한: ['Payment due', '입금기한', '支払期限'],
+  근거견적: ['Source estimate', '근거견적', '元の見積書'],
+}
 type Group = { label?: Localized; articles: Article[] }
 
 export const groups: Group[] = [
@@ -35,6 +47,24 @@ export const groups: Group[] = [
       ['Required fields are title, assignee, due date, status, and tasks. Status defaults to 대기 (waiting). Write a short title and use YYYY-MM-DD for an exact date.', '필수 칸은 제목, 담당, 기한, 상태, 할 일입니다. 상태의 기본값은 대기입니다. 제목은 짧게 쓰고 정확한 날짜는 YYYY-MM-DD 형식으로 입력하세요.', '必須項目は件名、担当者、期限、状態、作業です。状態の初期値は대기（待機）です。件名を短く書き、正確な日付はYYYY-MM-DDで入力します。'],
       ['Use a single name for the assignee and separate tasks with commas. If Kata asks for a missing assignee or an invalid date, correct the indicated field.', '담당은 이름 하나를 쓰고 할 일은 쉼표로 구분합니다. 담당 누락이나 날짜 오류로 되물으면 표시된 칸을 고치세요.', '担当者には名前を一つ入力し、作業はコンマで区切ります。担当者の不足や日付の誤りを尋ねられたら、指定された項目を直します。'],
     ] },
+    { slug: 'estimate', title: ['Estimate', '견적서', '見積書'], paragraphs: [
+      ['Select Estimate above the input. Kata calculates the total from each item’s unit price and quantity.', '입력창 위에서 견적서를 선택하세요. 카타가 항목별 단가와 수량으로 합계를 계산합니다.', '入力欄の上で見積書を選択します。Kataが明細の単価と数量から合計を計算します。'],
+    ], typeGuide: {
+      schema: estimateSchema,
+      example: '카페 모모 홈페이지 제작 견적을 만들어줘. 거래처는 카페 모모, 담당은 hanhae, 유효기한은 2026-11-30, 항목: 디자인 1식 120000원, 코딩 1식 80000원, 검수 1식 20000원',
+      pitfalls: [
+        ['Use YYYY-MM-DD for the date and separate items with commas. End unit prices with 원. To set a quantity, use a whole number such as x2. Status defaults to 작성중 (draft).', '유효기한은 YYYY-MM-DD로 쓰고, 항목은 쉼표로 나눕니다. 단가 뒤에 원을 붙이고 수량은 x2처럼 정수로 입력합니다. 상태 기본값은 작성중입니다.', '有効期限はYYYY-MM-DDで記入し、明細はコンマで区切ります。単価には원を付け、数量はx2のような整数で指定します。状態の初期値は작성중（作成中）です。'],
+      ],
+    } },
+    { slug: 'invoice', title: ['Invoice', '청구서', '請求書'], paragraphs: [
+      ['Save an estimate first, then select Invoice. Use the estimate as the source to carry its items into the invoice.', '먼저 견적서를 저장한 뒤 청구서를 선택하세요. 근거견적을 연결하면 저장된 견적의 항목을 가져옵니다.', '見積書を保存してから請求書を選びます。元の見積書を指定すると、その明細を引き継ぎます。'],
+    ], typeGuide: {
+      schema: invoiceSchema,
+      example: '홈페이지 제작 청구를 만들어줘. 거래처는 카페 모모, 담당은 hanhae, 청구일은 2026-11-19, 입금기한은 2026-12-19, 근거견적은 카페 모모 견적',
+      pitfalls: [
+        ['If the estimate name is missing or matches multiple records, choose one of the saved estimates. Create it first if none exists. Enter the issue date and payment due date separately in YYYY-MM-DD.', '근거견적을 생략하거나 여러 견적이 일치하면 저장된 견적서 중 하나를 고릅니다. 저장된 견적이 없다면 먼저 만드세요. 청구일과 입금기한은 각각 YYYY-MM-DD로 입력합니다.', '元の見積書を省略した場合や複数候補がある場合は、保存済みの見積書を1件選びます。候補がなければ先に見積書を作成します。請求日と支払期限はそれぞれYYYY-MM-DDで入力します。'],
+      ],
+    } },
   ] },
   { articles: [
     { slug: 'input', title: ['Input syntax', '입력 문법', '入力構文'], paragraphs: [

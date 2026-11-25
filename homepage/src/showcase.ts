@@ -13,22 +13,39 @@ export const examples = [
   },
   {
     name: ['Estimate → invoice', '견적서 → 청구서', '見積書 → 請求書'],
-    title: ['Studio identity design', '스튜디오 아이덴티티 디자인', 'スタジオのアイデンティティデザイン'],
-    document: ['Issue the invoice for North Studio’s identity design using the approved estimate as its source.', '확정된 견적을 근거로 노스 스튜디오의 아이덴티티 디자인 청구서를 발행합니다.', '確定した見積書をもとに、ノーススタジオのアイデンティティデザインの請求書を発行します。'],
-    fields: [
-      [['Client', '거래처', '取引先'], ['North Studio', '노스 스튜디오', 'ノーススタジオ']],
-      [['Item', '품목', '品目'], ['Identity design', '아이덴티티 디자인', 'アイデンティティデザイン']],
-      [['Source estimate', '근거 견적', '元の見積書'], ['doc:north-identity-estimate', 'doc:north-identity-estimate', 'doc:north-identity-estimate']],
-    ],
   },
   {
     name: ['Approval', '결재', '承認'],
     title: ['Approve the print proof', '인쇄 교정본 결재', '印刷校正の承認'],
-    document: ['Jin reviews the final proof and confirms approval before it goes to print.', '진이 최종 교정본을 검토하고 인쇄 전에 승인합니다.', 'ジンが最終校正を確認し、印刷前に承認します。'],
+    document: ['A proof was submitted for approval. Jin is reviewing it, and printing is on hold until approval.', '인쇄 교정본 결재를 요청했습니다. 진의 승인을 기다리는 중이며, 승인 후 인쇄합니다.', '印刷校正の承認を申請しました。ジンの承認を待ってから印刷します。'],
     fields: [
       [['Reviewer', '검토자', '確認者'], ['Jin', '진', 'ジン']],
-      [['Decision', '판정', '判定'], ['Approved', '승인', '承認済み']],
+      [['Status', '상태', '状態'], ['Requested → Awaiting approval', '요청 → 승인 대기', '申請 → 承認待ち']],
       [['Proof', '교정본', '校正刷り'], ['doc:print-proof', 'doc:print-proof', 'doc:print-proof']],
     ],
   },
-] satisfies { name: Localized; title: Localized; document: Localized; fields: [Localized, Localized][] }[]
+] satisfies ({ name: Localized } | { name: Localized; title: Localized; document: Localized; fields: [Localized, Localized][] })[]
+
+export const tradeSource = 'https://www.onamae.com/business/article/305187/'
+export const tradeId = 'example-web-estimate'
+export const tradeName: Localized = ['Example website project', '예시 웹사이트 제작', 'サンプルサイト制作']
+export const tradeClient: Localized = ['Sample Studio (fictional)', '샘플 스튜디오 (가상)', 'サンプルスタジオ（架空）']
+export const tradeItems: { name: Localized; quantity: number; price: number }[] = [
+  { name: ['Page design', '페이지 디자인', 'ページデザイン'], quantity: 4, price: 30000 },
+  { name: ['Page coding', '페이지 코딩', 'ページのコーディング'], quantity: 4, price: 20000 },
+]
+export const tradeTotal = tradeItems.reduce((sum, item) => sum + item.quantity * item.price, 0)
+export const tradeDocuments = [
+  {
+    id: tradeId, type: ['Estimate', '견적서', '見積書'], state: ['Approved', '승인', '承認済み'],
+    dates: [[['Valid until', '유효기한', '有効期限'], '2026-11-30']],
+  },
+  {
+    id: 'example-web-invoice', type: ['Invoice', '청구서', '請求書'], state: ['Issued', '발행됨', '発行済み'],
+    dates: [
+      [['Issued on', '청구일', '請求日'], '2026-11-19'],
+      [['Payment due', '입금기한', '支払期限'], '2026-12-19'],
+    ],
+    source: tradeId,
+  },
+] satisfies { id: string; type: Localized; state: Localized; dates: [Localized, string][]; source?: string }[]
