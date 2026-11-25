@@ -5,6 +5,10 @@ export const text = (locale: Locale, copy: Localized) => copy[locales.indexOf(lo
 
 export const labels = {
   docs: ['Docs', '문서', 'ドキュメント'],
+  readDocs: ['Read the docs', '문서 읽기', 'ドキュメントを読む'],
+  docNavigation: ['Document navigation', '문서 이동', 'ドキュメントの移動'],
+  previousDoc: ['Previous', '이전 문서', '前へ'],
+  nextDoc: ['Next', '다음 문서', '次へ'],
   pricing: ['Pricing', '요금', '料金'],
   app: ['Open app', '앱 열기', 'アプリを開く'],
   continue: ['Continue in the app', '앱에서 계속하기', 'アプリで続ける'],
@@ -57,9 +61,33 @@ export const labels = {
 } satisfies Record<string, Localized>
 
 export const plans = [
-  { name: ['Free core app', '본체 무료', '基本アプリは無料'], body: ['Create, check, and keep documents on your device.', '기기에서 문서를 만들고 검사하고 보관하세요.', '端末で文書を作成、確認、保存できます。'] },
-  { name: ['Cloud subscription', '클라우드 구독', 'クラウドのサブスクリプション'], body: ['A subscription for cloud features is in preparation.', '클라우드 기능을 위한 구독을 준비 중입니다.', 'クラウド機能向けの契約プランを準備中です。'] },
-  { name: ['Templates', '템플릿', 'テンプレート'], body: ['Individual templates are planned for the store.', '템플릿은 스토어에서 개별 구매할 수 있게 할 예정입니다.', 'ストアでテンプレートを個別購入できるよう準備しています。'] },
+  {
+    name: ['Free core app', '본체 무료', '基本アプリは無料'],
+    body: ['Create, check, and keep documents on your device.', '기기에서 문서를 만들고 검사하고 보관하세요.', '端末で文書を作成、確認、保存できます。'],
+    features: [
+      ['Start as a guest', '게스트로 시작', 'ゲストとして開始'],
+      ['Check required fields in drafts', '초안의 필수 칸 검사', '下書きの必須項目を確認'],
+      ['Switch between document and data views', '문서 보기와 데이터 보기 전환', '文書ビューとデータビューを切り替え'],
+    ],
+  },
+  {
+    name: ['Cloud subscription', '클라우드 구독', 'クラウドのサブスクリプション'],
+    body: ['A subscription for cloud features is in preparation.', '클라우드 기능을 위한 구독을 준비 중입니다.', 'クラウド機能向けの契約プランを準備中です。'],
+    features: [
+      ['Personal cloud cell', '개인 클라우드 셀', '個人用クラウドセル'],
+      ['Sync across signed-in devices', '로그인한 기기 간 동기화', 'ログインした端末間で同期'],
+      ['Review devices and revoke sessions', '기기 목록 확인과 세션 해제', '端末の確認とセッションの無効化'],
+    ],
+  },
+  {
+    name: ['Templates', '템플릿', 'テンプレート'],
+    body: ['Individual templates are planned for the store.', '템플릿은 스토어에서 개별 구매할 수 있게 할 예정입니다.', 'ストアでテンプレートを個別購入できるよう準備しています。'],
+    features: [
+      ['Browse templates in the store', '스토어에서 템플릿 둘러보기', 'ストアでテンプレートを閲覧'],
+      ['Choose templates by document type', '문서 타입에 맞는 템플릿 선택', '文書タイプに合うテンプレートを選択'],
+      ['Buy templates individually', '필요한 템플릿만 개별 구매', '必要なテンプレートを個別に購入'],
+    ],
+  },
 ] as const
 
 export const faq = [

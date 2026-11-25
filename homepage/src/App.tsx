@@ -140,7 +140,7 @@ function Demo({ t }: { t: Translator }) {
   const automatic = ready && playing && !reducedMotion
   return <div className="demo panel" onPointerDownCapture={event => takeControl(event.target)}
     onClickCapture={event => takeControl(event.target)}>
-    <div className="actions justify-between">
+    <div className="demo-header">
       <h2>{t(labels.demo)}</h2>
       {ready && !reducedMotion && <button type="button" className="button outline" data-demo-playback
         aria-label={t(automatic ? labels.pauseDemo : labels.playDemo)}
@@ -150,12 +150,8 @@ function Demo({ t }: { t: Translator }) {
     </div>
     <form action="/" method="post" onSubmit={run}>
       <fieldset disabled={!ready}>
-        <div className="actions">
-          {demoExamples.map(([label, example]) => <button type="button" className="button outline"
-            key={example} onClick={() => insert(example)}>{t(label)}</button>)}
-        </div>
         <label htmlFor="work-order">{t(labels.input)}</label>
-        <textarea id="work-order" name="work-order" ref={inputRef} required rows={4}
+        <textarea id="work-order" name="work-order" ref={inputRef} required rows={2}
           aria-describedby="demo-hint" lang="ko" value={input}
           onChange={event => { stop(); setInput(event.target.value); setFields(undefined) }}
           onKeyDown={event => {
@@ -163,13 +159,18 @@ function Demo({ t }: { t: Translator }) {
             event.preventDefault()
             event.currentTarget.form?.requestSubmit()
           }} />
-        <p id="demo-hint" className="muted small">{t(labels.hint)}</p>
-        <div className="actions">
+        <div className="actions demo-examples">
+          {demoExamples.map(([label, example]) => <button type="button" className="button outline"
+            key={example} onClick={() => insert(example)}>{t(label)}</button>)}
+        </div>
+        <div className="demo-controls">
           <button type="submit" className="button primary">{t(labels.check)}</button>
+          <p id="demo-hint" className="muted small">{t(labels.hint)}</p>
         </div>
       </fieldset>
     </form>
-    <div role="status" aria-live={automatic ? 'off' : 'polite'} aria-atomic="true">
+    <div className="demo-result" tabIndex={fields ? 0 : undefined} role="status"
+      aria-live={automatic ? 'off' : 'polite'} aria-atomic="true">
       {fields && <div className="result">
         <p className={needsClarification ? 'status ask' : 'status pass'}>
           {needsClarification ? <MessageCircleQuestion aria-hidden="true" /> : <CircleCheck aria-hidden="true" />}
@@ -184,8 +185,10 @@ function Demo({ t }: { t: Translator }) {
         <StoredFields fields={fields} t={t} />
       </div>}
     </div>
-    <p className="muted small">{t(labels.privacy)}</p>
-    <a className="inline-link" href={appUrl}>{t(labels.continue)} <ArrowRight aria-hidden="true" /></a>
+    <div className="demo-footer">
+      <p className="muted small">{t(labels.privacy)}</p>
+      <a className="inline-link" href={appUrl}>{t(labels.continue)} <ArrowRight aria-hidden="true" /></a>
+    </div>
   </div>
 }
 
@@ -236,8 +239,9 @@ function Showcase({ t }: { t: Translator }) {
         </div>
         {'title' in item && item.title && item.fields && item.document ? <>
           <h3>{t(item.title)}</h3>
-          {dataView ? <dl className="field-list">{item.fields.map(([key, value], fieldIndex) =>
-            <div key={t(key)} className={index === 2 && fieldIndex === 1 ? 'approval-decision' : undefined}><dt>{t(key)}</dt><dd>{t(value)}</dd></div>)}</dl> : <p>{t(item.document)}</p>}
+          {!dataView && <p>{t(item.document)}</p>}
+          <dl className={dataView ? 'field-list' : 'field-list readable-fields'}>{item.fields.map(([key, value], fieldIndex) =>
+            <div key={t(key)} className={index === 2 && fieldIndex === 1 ? 'approval-decision' : undefined}><dt>{t(key)}</dt><dd>{t(value)}</dd></div>)}</dl>
         </> : <TradeShowcase t={t} dataView={dataView} />}
       </Tabs.Content>)}
     </Tabs.Root>
@@ -247,13 +251,21 @@ function Showcase({ t }: { t: Translator }) {
 function PlanCards({ t }: { t: Translator }) {
   return <div className="plans">{plans.map(plan => <div className="panel plan" key={t(plan.name)}>
     <h3>{t(plan.name)}</h3><p>{t(plan.body)}</p>
+    <ul>{plan.features.map(feature => <li key={t(feature)}>{t(feature)}</li>)}</ul>
+    <a className="button primary" href={appUrl}>{t(labels.app)}</a>
   </div>)}</div>
 }
 
 function Landing({ t }: { t: Translator }) {
   return <>
     <section className="wrap hero">
-      <div><h1>{t(labels.title)}</h1><p className="intro">{t(labels.subtitle)}</p></div>
+      <div className="hero-copy">
+        <h1>{t(labels.title)}</h1><p className="intro">{t(labels.subtitle)}</p>
+        <div className="actions hero-actions">
+          <a className="button primary" href={appUrl}>{t(labels.app)}</a>
+          <a className="button outline" href="/docs">{t(labels.readDocs)}</a>
+        </div>
+      </div>
       <Demo t={t} />
     </section>
     <Showcase t={t} />
@@ -276,8 +288,10 @@ function Landing({ t }: { t: Translator }) {
         <div className="faq">{faq.map(([question, answer]) => <details key={t(question)}>
           <summary>{t(question)}</summary><p>{t(answer)}</p>
         </details>)}</div>
-        <div className="final"><h2>{t(labels.final)}</h2><a className="button primary" href={appUrl}>{t(labels.app)} <ArrowRight aria-hidden="true" /></a></div>
       </div>
+    </section>
+    <section className="section final">
+      <div className="wrap final-inner"><h2>{t(labels.final)}</h2><a className="button primary" href={appUrl}>{t(labels.app)}</a></div>
     </section>
   </>
 }
@@ -293,8 +307,11 @@ function DocsLinks({ t, path }: { t: Translator; path: string }) {
 }
 
 function Docs({ t, path }: { t: Translator; path: string }) {
-  const article = articles.find(item => docPath(item.slug) === path)
+  const index = articles.findIndex(item => docPath(item.slug) === path)
+  const article = articles[index]
   if (!article) return null
+  const previous = articles[index - 1]
+  const next = articles[index + 1]
   return <div className="wrap docs-layout">
     <aside>
       <div className="desktop-tree"><DocsLinks t={t} path={path} /></div>
@@ -317,6 +334,10 @@ function Docs({ t, path }: { t: Translator; path: string }) {
         {!article.slug && <p>{secondExample}</p>}
       </div>}
       {!article.slug && <a className="button primary" href={appUrl}>{t(labels.app)}</a>}
+      <nav className="doc-pagination" aria-label={t(labels.docNavigation)}>
+        {previous && <a href={docPath(previous.slug)} rel="prev"><span>{t(labels.previousDoc)}</span>{t(previous.title)}</a>}
+        {next && <a href={docPath(next.slug)} rel="next"><span>{t(labels.nextDoc)}</span>{t(next.title)}</a>}
+      </nav>
     </article>
   </div>
 }
