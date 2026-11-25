@@ -15,6 +15,8 @@ export const labels = {
   dark: ['Dark', '다크', 'ダーク'],
   title: ['Work documents with a type.', '문서는 타입이 있는 데이터다.', '業務文書は、型のあるデータ。'],
   subtitle: ['Write a sentence. Kata fills the fields and checks what’s missing.', '한 문장을 쓰면 카타가 칸을 채우고 빠진 내용을 확인합니다.', '一文を書くと、Kataが項目を埋め、不足を確認します。'],
+  playDemo: ['Play demo', '데모 재생', 'デモを再生'],
+  pauseDemo: ['Pause demo', '데모 멈추기', 'デモを一時停止'],
   demo: ['Try a work order', '작업지시 써 보기', '作業指示を試す'],
   input: ['Work order text', '작업지시 문장', '作業指示の文'],
   hint: ['The demo uses the app’s Korean input labels. Enter checks the draft. Shift + Enter adds a line.', '데모는 앱의 한국어 입력 라벨을 사용합니다. Enter로 검사하고 Shift + Enter로 줄을 바꿉니다.', 'デモはアプリと同じ韓国語の入力ラベルを使います。Enterで確認、Shift + Enterで改行できます。'],

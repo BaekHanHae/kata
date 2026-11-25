@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { ArrowRight, CircleCheck, MessageCircleQuestion } from 'lucide-react'
+import { ArrowRight, CircleCheck, MessageCircleQuestion, Pause, Play } from 'lucide-react'
 import { Tabs } from 'radix-ui'
 import { ruleBasedCodec } from '../../src/core/codec'
 import { validate, workOrderSchema, type Candidates } from '../../src/core/validator'
@@ -40,7 +40,9 @@ const demoExamples = [
 function Demo({ t }: { t: Translator }) {
   const [input, setInput] = useState('')
   const [ready, setReady] = useState(false)
-  useEffect(() => setReady(true), [])
+  const [reducedMotion, setReducedMotion] = useState(false)
+  const [playing, setPlaying] = useState(true)
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const [fields, setFields] = useState<Candidates>()
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const issues = fields ? validate(workOrderSchema.fields, fields) : []
@@ -48,19 +50,104 @@ function Demo({ t }: { t: Translator }) {
     && !issues.some(issue => issue.field.name === '참조문서')
   const needsClarification = issues.length > 0 || unavailableRef
 
+  function check(text: string) {
+    return ruleBasedCodec.extract(text.trim(), new Date().getFullYear())
+  }
+
+  useEffect(() => {
+    const preference = matchMedia('(prefers-reduced-motion: reduce)')
+    const update = () => {
+      if (preference.matches) clearTimeout(timer.current)
+      setReducedMotion(preference.matches)
+    }
+    update()
+    setReady(true)
+    preference.addEventListener('change', update)
+    return () => preference.removeEventListener('change', update)
+  }, [])
+
+  useEffect(() => {
+    if (!ready || !playing) return
+    const complete = demoExamples[0][1]
+    const missing = demoExamples[2][1]
+    if (reducedMotion) {
+      setInput(complete)
+      setFields(check(complete))
+      return
+    }
+
+    const later = (task: () => void, delay: number) => {
+      timer.current = setTimeout(task, delay)
+    }
+    function type(text: string, prefix: string, done: () => void) {
+      const characters = Array.from(text)
+      let length = 0
+      const step = () => {
+        length += 1
+        setInput(prefix + characters.slice(0, length).join(''))
+        if (length < characters.length) later(step, 54)
+        else done()
+      }
+      later(step, 54)
+    }
+    const begin = () => {
+      setInput('')
+      setFields(undefined)
+      later(() => type(complete, '', () => {
+        setFields(check(complete))
+        later(() => {
+          setInput('')
+          setFields(undefined)
+          type(missing, '', () => {
+            setFields(check(missing))
+            later(() => {
+              const answer = '\n담당은 나'
+              type(answer, missing, () => {
+                setFields(check(missing + answer))
+                later(begin, 3800)
+              })
+            }, 2700)
+          })
+        }, 4100)
+      }), 600)
+    }
+    begin()
+    return () => clearTimeout(timer.current)
+  }, [ready, playing, reducedMotion])
+
+  function stop() {
+    clearTimeout(timer.current)
+    setPlaying(false)
+  }
+
+  function takeControl(target: EventTarget) {
+    if (!(target instanceof Element) || !target.closest('[data-demo-playback]')) stop()
+  }
+
   function run(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    setFields(ruleBasedCodec.extract(input.trim(), new Date().getFullYear()))
+    stop()
+    setFields(check(input))
   }
 
   function insert(example: string) {
+    stop()
     setInput(example)
     setFields(undefined)
     inputRef.current?.focus()
   }
 
-  return <div className="demo panel">
-    <h2>{t(labels.demo)}</h2>
+  const automatic = ready && playing && !reducedMotion
+  return <div className="demo panel" onPointerDownCapture={event => takeControl(event.target)}
+    onClickCapture={event => takeControl(event.target)}>
+    <div className="actions justify-between">
+      <h2>{t(labels.demo)}</h2>
+      {ready && !reducedMotion && <button type="button" className="button outline" data-demo-playback
+        aria-label={t(automatic ? labels.pauseDemo : labels.playDemo)}
+        onClick={() => automatic ? stop() : setPlaying(true)}>
+        {automatic ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}
+      </button>}
+    </div>
     <form action="/" method="post" onSubmit={run}>
       <fieldset disabled={!ready}>
         <div className="actions">
@@ -70,7 +157,7 @@ function Demo({ t }: { t: Translator }) {
         <label htmlFor="work-order">{t(labels.input)}</label>
         <textarea id="work-order" name="work-order" ref={inputRef} required rows={4}
           aria-describedby="demo-hint" lang="ko" value={input}
-          onChange={event => { setInput(event.target.value); setFields(undefined) }}
+          onChange={event => { stop(); setInput(event.target.value); setFields(undefined) }}
           onKeyDown={event => {
             if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
             event.preventDefault()
@@ -82,7 +169,7 @@ function Demo({ t }: { t: Translator }) {
         </div>
       </fieldset>
     </form>
-    <div role="status" aria-atomic="true">
+    <div role="status" aria-live={automatic ? 'off' : 'polite'} aria-atomic="true">
       {fields && <div className="result">
         <p className={needsClarification ? 'status ask' : 'status pass'}>
           {needsClarification ? <MessageCircleQuestion aria-hidden="true" /> : <CircleCheck aria-hidden="true" />}
