@@ -45,6 +45,8 @@ export const labels = {
   showcase: ['See what a document can do', '문서로 되는 일', '文書でできること'],
   docView: ['Document view', '문서로 보기', '文書ビュー'],
   dataView: ['Data view', '데이터로 보기', 'データビュー'],
+  explainerTitle: ['Kata in action', '카타 사용 흐름', 'Kataの使い方'],
+  explainerDescription: ['See how a sentence becomes a checked work order, how views switch, and how an estimate becomes an invoice.', '한 문장이 검사된 작업지시가 되는 과정과 보기 전환, 견적에서 청구로 이어지는 흐름을 보세요.', '一文から作業指示を作成して確認する流れ、ビューの切り替え、見積書から請求書を作る手順を紹介します。'],
   rules: ['Three checks before saving', '저장 전 세 가지 검사', '保存前の3つの確認'],
   ruleOne: ['Required fields must have a value.', '필수 칸이 비어 있으면 저장할 수 없습니다.', '必須項目には値が必要です。'],
   ruleTwo: ['Each value must match its field type. A date field needs a valid date.', '값은 칸 타입과 맞아야 합니다. 날짜 칸에는 유효한 날짜만 들어갑니다.', '値は項目の型と一致する必要があります。日付欄には有効な日付を入力します。'],

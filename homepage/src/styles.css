@@ -161,6 +161,17 @@ select { min-height: 3rem; border: 1px solid var(--input); border-radius: .4rem;
 .tab[data-state="active"], .tab[aria-pressed="true"] { background: var(--primary); color: var(--primary-foreground); border-color: var(--action-border); }
 .document-top { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .5rem; padding-bottom: .8rem; margin-bottom: 1rem; border-bottom: 1px solid var(--border); }
 .readable-fields { font-family: inherit; font-size: 1rem; }
+.explainer-heading { display: flex; align-items: baseline; flex-wrap: wrap; gap: .35rem 1rem; }
+.explainer-heading h2 { margin: 0; }
+.explainer-video video {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  margin-top: 1rem;
+  border-radius: .75rem;
+  background: #1f2124;
+}
 .checks li { display: flex; align-items: baseline; gap: .6rem; padding-block: .5rem; }
 .checks svg { align-self: center; }
 .explainer p { max-width: 65ch; }

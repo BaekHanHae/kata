@@ -7,6 +7,8 @@ import { firstExample, secondExample } from '../../src/core/work-order-examples'
 import { faq, fieldLabels, labels, locales, plans, text, type Locale } from './copy'
 import { articles, docPath, groups, tradeFieldLabels } from './docs'
 import { examples, tradeClient, tradeDocuments, tradeItems, tradeName, tradeSource, tradeTotal } from './showcase'
+import explainerPoster from './assets/explainer-fields.png?url'
+import explainerVideo from './assets/kata-explainer.mp4?url'
 
 const appUrl = 'https://kata-13u.pages.dev'
 type Theme = 'system' | 'light' | 'dark'
@@ -269,6 +271,15 @@ function Landing({ t }: { t: Translator }) {
       <Demo t={t} />
     </section>
     <Showcase t={t} />
+    <section className="section wrap explainer-video" aria-labelledby="explainer-title">
+      <div className="explainer-heading">
+        <h2 id="explainer-title">{t(labels.explainerTitle)}</h2>
+        <time dateTime="PT37S" className="muted small">0:37</time>
+      </div>
+      <p id="explainer-description">{t(labels.explainerDescription)}</p>
+      <video controls playsInline preload="none" src={explainerVideo} poster={explainerPoster}
+        width={1920} height={1080} aria-labelledby="explainer-title" aria-describedby="explainer-description" />
+    </section>
     <section className="section band">
       <div className="wrap"><h2>{t(labels.rules)}</h2>
         <ul className="checks">{[labels.ruleOne, labels.ruleTwo, labels.ruleThree].map(rule =>
