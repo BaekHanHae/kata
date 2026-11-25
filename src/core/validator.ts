@@ -19,6 +19,9 @@ export const draftSchemas = { workOrder: workOrderSchema, estimate: estimateSche
 export const documentSchemas = [...Object.values(draftSchemas), projectSchema]
 export type DraftType = keyof typeof draftSchemas
 export type EstimateItem = { 품목: string; 단가: number; 수량: number }
+export function isItemQuantity(value: unknown): value is number {
+  return typeof value === 'number' && value > 0 && value <= Number.MAX_SAFE_INTEGER
+}
 type ItemIssue = { index: number; part: keyof EstimateItem | 'format' }
 export type Candidates = Record<string, unknown>
 export type FieldIssue = {
@@ -34,8 +37,8 @@ function validateItems(value: unknown[]): ItemIssue[] {
     const { 품목, 단가, 수량 } = item as Partial<EstimateItem>
     const issues: ItemIssue[] = []
     if (typeof 품목 !== 'string' || !품목.trim() || [...품목.trim()].length > 40) issues.push({ index, part: '품목' })
-    if (typeof 단가 !== 'number' || !Number.isSafeInteger(단가) || 단가 < 0) issues.push({ index, part: '단가' })
-    if (typeof 수량 !== 'number' || !Number.isSafeInteger(수량) || 수량 < 1) issues.push({ index, part: '수량' })
+    if (typeof 단가 !== 'number' || !Number.isSafeInteger(단가)) issues.push({ index, part: '단가' })
+    if (!isItemQuantity(수량)) issues.push({ index, part: '수량' })
     return issues
   })
 }

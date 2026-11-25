@@ -1,6 +1,7 @@
 import type { DocumentRecord } from './store'
+import { addYen, formatYen, itemSubtotal, type YenAmount } from './yen'
 import { customDocumentDetails, customDocumentType } from './custom-type'
-import { documentSchemas, estimateSchema, invoiceSchema, isIsoDate, projectSchema, workOrderSchema, type Candidates, type EstimateItem } from './validator'
+import { documentSchemas, estimateSchema, invoiceSchema, isIsoDate, isItemQuantity, projectSchema, workOrderSchema, type Candidates, type EstimateItem } from './validator'
 
 export type SearchCondition = {
   field: string
@@ -16,11 +17,11 @@ export type SearchEntry = SearchResult & {
   referenceLabel?: string
 }
 
-export const formatYen = new Intl.NumberFormat('en-JP', { style: 'currency', currency: 'JPY', maximumFractionDigits: 0 })
+export { formatYen } from './yen'
 
 export function documentAmounts(items: EstimateItem[]) {
-  const lines = items.map(item => ({ ...item, subtotal: BigInt(item.단가) * BigInt(item.수량) }))
-  return { lines, total: lines.reduce((sum, line) => sum + line.subtotal, 0n) }
+  const lines = items.map(item => ({ ...item, subtotal: itemSubtotal(item.단가, item.수량) }))
+  return { lines, total: lines.reduce<YenAmount>((sum, line) => addYen(sum, line.subtotal), 0n) }
 }
 
 export function documentTitle({ type, fields }: DocumentRecord) {
@@ -95,7 +96,7 @@ export function toSearchEntry(record: DocumentRecord): SearchEntry {
       if (field.type === 'date' || field.type === 'status' || field.type === 'ref') indexValues[field.name] = value
       if (type !== invoiceSchema.type_name || field.name !== '근거견적') text.push(value)
     } else if (field.type === 'items' && Array.isArray(value)
-      && value.every(item => item && Number.isSafeInteger(item.단가) && Number.isSafeInteger(item.수량))) {
+      && value.every(item => item && Number.isSafeInteger(item.단가) && isItemQuantity(item.수량))) {
       const { lines, total } = documentAmounts(value as EstimateItem[])
       for (const line of lines) text.push(`${line.품목}: ${formatYen.format(line.단가)} × ${line.수량} = ${formatYen.format(line.subtotal)}`)
       text.push(`합계: ${formatYen.format(total)}`)
@@ -212,9 +213,9 @@ export function searchEntries(entries: SearchEntry[], { words, conditions }: Sea
     return terms.every(term => plainText.includes(term))
   })
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id))
-  const totals = new Map<string, bigint>()
+  const totals = new Map<string, YenAmount>()
   for (const entry of found) {
-    if (entry.amount !== undefined) totals.set(entry.type, (totals.get(entry.type) ?? 0n) + BigInt(entry.amount))
+    if (entry.amount !== undefined) totals.set(entry.type, addYen(totals.get(entry.type) ?? 0n, entry.amount))
   }
   for (const { field, value } of conditions) {
     if (field === '타입' && isMoneyType(value) && !totals.has(value)) totals.set(value, 0n)

@@ -1,9 +1,13 @@
-import { normalizeDate, splitList } from './codec'
+import { normalizeDate } from './codec'
 import { estimateSchema, type Candidates, type EstimateItem } from './validator'
 
-const numberToken = '[+-]?\\d+(?:\\.\\d+)?'
-const priceAtEnd = new RegExp('(?<![\\d.+-])(' + numberToken + ')\\s*원\\s*$')
-const quantityAtEnd = new RegExp('(?:[x×]\\s*(' + numberToken + ')|(' + numberToken + ')\\s*개)\\s*$', 'i')
+const numberToken = '[+−-]?(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d+)?'
+const currencyToken = '(?:원|円)'
+const quantityToken = '(?:[x×]\\s*(' + numberToken + ')|(' + numberToken + ')\\s*개)'
+const priceAtEnd = new RegExp('(?<![\\d.,+−-])(' + numberToken + ')\\s*' + currencyToken + '\\s*$')
+const quantityAtEnd = new RegExp(quantityToken + '\\s*$', 'i')
+const commaAfterAmount = new RegExp('(' + currencyToken + '(?:\\s*' + quantityToken + ')?)[ \\t]*[,，]', 'gi')
+const itemNumber = (value: string) => Number(value.replaceAll(',', '').replace('−', '-'))
 const statuses = estimateSchema.fields.find(field => field.type === 'status')?.values ?? []
 const statusWord = new RegExp('(?:^|\\s)(' + statuses.join('|') + ')(?=$|[\\s,.!?])', 'g')
 const markers = /(?:^|[\s,;，.])(?:(항목|건명|개정원본|메모)\s*[:：]|(거래처|담당|유효기한|상태)(?:은\s*|는\s*|\s*[:：]\s*|\s+))/g
@@ -11,7 +15,22 @@ const requestEnding = /\s*(?:을|를)?\s*(?:만들어\s*(?:줘|주세요|주십�
 const inlineDate = /(?:^|\s)(\d{4}-\d{2}-\d{2}|\d{1,2}월\s*\d{1,2}일)(?:까지)?(?=$|[\s,.;，。])/
 
 export function parseEstimateItems(input: string): (EstimateItem | string)[] {
-  return splitList(input).map(raw => {
+  // Prefer explicit row breaks. For legacy comma-separated input, only a
+  // comma after a completed amount (and any trailing quantity) ends a row.
+  let rows = input.trim().split(/[\r\n;；]+/u)
+  if (rows.length === 1) {
+    const line = rows[0]
+    const separators = [...line.matchAll(commaAfterAmount)]
+    let start = 0
+    const parts = separators.map(separator => {
+      const next = separator.index + separator[0].length
+      const part = line.slice(start, separator.index + separator[1].length)
+      start = next
+      return part
+    })
+    rows = [...parts, line.slice(start)]
+  }
+  return rows.map(row => row.trim()).filter(Boolean).map(raw => {
     let line = raw
     let quantity: string | undefined
     const trailingQuantity = line.match(quantityAtEnd)
@@ -28,7 +47,7 @@ export function parseEstimateItems(input: string): (EstimateItem | string)[] {
       quantity = leadingQuantity[1] ?? leadingQuantity[2]
       name = name.slice(0, leadingQuantity.index).trim()
     }
-    return { 품목: name, 단가: Number(price[1]), 수량: Number(quantity ?? 1) }
+    return { 품목: name, 단가: itemNumber(price[1]), 수량: itemNumber(quantity ?? '1') }
   })
 }
 

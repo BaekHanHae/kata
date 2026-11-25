@@ -20,7 +20,7 @@ const labels = {
     resolveInvoice: 'Complete invoice', reference: 'The referenced estimate is no longer available.',
     noEstimates: 'There are no saved estimates. Save an estimate before continuing.', cancelDraft: 'Discard draft',
     item: 'Item', format: 'Use an item name and a price ending in 원.', 품목: 'Use an item name of 1–40 characters.',
-    단가: 'Enter a nonnegative whole unit price.', 수량: 'Enter a whole quantity of at least 1.',
+    단가: 'Enter a whole unit price. Discounts can be negative.', 수량: 'Enter a quantity greater than zero.',
   },
   ko: {
     resolve: '작업지시 완성', confirm: '확정', retry: '저장 다시 시도',
@@ -34,7 +34,7 @@ const labels = {
     resolveInvoice: '청구서 완성', reference: '근거견적을 찾을 수 없습니다.',
     noEstimates: '저장된 견적서가 없습니다. 먼저 견적서를 저장하세요.', cancelDraft: '작성 중단',
     item: '항목', format: '품목과 원으로 끝나는 단가를 입력하세요.', 품목: '품목은 1~40자로 입력하세요.',
-    단가: '단가는 0 이상 정수로 입력하세요.', 수량: '수량은 1 이상 정수로 입력하세요.',
+    단가: '단가는 정수로 입력하세요. 할인에는 음수를 쓸 수 있습니다.', 수량: '수량은 0보다 큰 수로 입력하세요.',
   },
   ja: {
     resolve: '作業指示を完成', confirm: '確定', retry: '保存を再試行',
@@ -48,7 +48,7 @@ const labels = {
     resolveInvoice: '請求書を完成', reference: '参照先の見積書が見つかりません。',
     noEstimates: '保存済みの見積書がありません。先に見積書を保存してください。', cancelDraft: '作成を中止',
     item: '明細', format: '品目と末尾に 원 を付けた単価を入力してください。', 품목: '品目は1〜40文字で入力してください。',
-    단가: '単価は0以上の整数で入力してください。', 수량: '数量は1以上の整数で入力してください。',
+    단가: '単価は整数で入力してください。値引きには負の値を使用できます。', 수량: '数量は0より大きい数で入力してください。',
   },
 }
 
