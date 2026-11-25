@@ -32,16 +32,16 @@ async function request<T>(userId: string, signal: AbortSignal, path: string, bod
 export function useCellSync(userId: string | undefined, onDocuments: (records: DocumentRecord[]) => void) {
   const [state, setState] = useState<SyncState>({ busy: false })
   const controller = useRef<AbortController>(null)
-  const queue = useRef<Promise<void>>(Promise.resolve())
+  const queue = useRef<Promise<boolean | void>>(Promise.resolve())
   const queued = useRef(0)
 
-  const run = useCallback((start = false) => {
+  const run = useCallback((start = false, transfer = false) => {
     const signal = controller.current?.signal
     if (!userId || !signal || signal.aborted) return
-    if (!start && queued.current > 1) return
+    if (!start && !transfer && queued.current > 1) return
     queued.current += 1
     queue.current = queue.current.then(async () => {
-      if (signal.aborted) return
+      if (signal.aborted) return false
       setState(current => ({ ...current, busy: true, failed: false }))
       try {
         const call = <T,>(path: string, body?: object) => request<T>(userId, signal, path, body)
@@ -53,7 +53,7 @@ export function useCellSync(userId: string | undefined, onDocuments: (records: D
           const count = new Set([...guest, ...own].map(record => record.id)).size
           if (!start) {
             setState({ exists: false, count, busy: false })
-            return
+            return true
           }
         }
         if (start) {
@@ -89,10 +89,13 @@ export function useCellSync(userId: string | undefined, onDocuments: (records: D
           inserted: count('inserted'), downloaded: downloaded.length,
           conflicts: count('conflict') + (current.report?.conflicts ?? 0), rejected: count('rejected'),
         } }))
+        return true
       } catch {
         if (!signal.aborted) setState(current => ({ ...current, failed: true, busy: false }))
+        return false
       }
     }).finally(() => { queued.current -= 1 })
+    return queue.current
   }, [userId, onDocuments])
 
   useEffect(() => {
@@ -108,5 +111,5 @@ export function useCellSync(userId: string | undefined, onDocuments: (records: D
     }
   }, [run, userId])
 
-  return { state, start: () => run(true), sync: () => run() }
+  return { state, start: () => run(true), sync: () => run(), refreshForTransfer: () => run(false, true) }
 }

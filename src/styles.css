@@ -385,3 +385,31 @@ dialog{color:var(--foreground)}.settings-dialog{width:100%;max-width:none;height
 }
 .search-results li > button:first-child:hover { background: var(--accent); }
 .search-results li > button:first-child span { color: var(--muted-foreground); }
+
+.cell-transfer {
+  display: grid;
+  justify-items: start;
+  gap: .75rem;
+  width: 100%;
+  min-width: 0;
+  padding-block: 1rem;
+  border-block-start: 1px solid var(--border);
+}
+.cell-transfer h3 { font-weight: 650; }
+.cell-transfer form {
+  display: grid;
+  justify-items: start;
+  gap: .5rem;
+  width: 100%;
+  min-width: 0;
+}
+.cell-transfer input { width: 100%; }
+.cell-transfer input::file-selector-button {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  margin-inline-end: .5rem;
+  padding: .45rem .7rem;
+  cursor: pointer;
+}
+.archive-failures { display: grid; gap: .5rem; overflow-wrap: anywhere; }
+.archive-failures strong { color: var(--destructive); }

@@ -1,4 +1,6 @@
 import projectSeed from '../../project-kata.json'
+import { prepareArchiveImport } from './cell-archive'
+import { localSeedId } from './sync-documents'
 import { searchEntries, toSearchEntry, type SearchEntry, type SearchQuery } from './document-search'
 import { draftSchemas, estimateSchema, projectSchema, validate, type Candidates, type DraftType } from './validator'
 
@@ -123,7 +125,7 @@ export async function saveDocument(kind: DraftType, candidates: Candidates, acco
 export async function seedProjectOverview(accountId?: string) {
   const { type, ...fields } = projectSeed
   if (type !== projectSchema.type_name || validate(projectSchema.fields, fields).length) return false
-  const id = 'project-kata'
+  const id = localSeedId
   await transaction('readwrite', tx => {
     const existing = tx.objectStore(storeName).getKey(id)
     existing.onsuccess = () => {
@@ -158,4 +160,57 @@ export async function cacheDocuments(accountId: string, records: DocumentRecord[
     return keys
   }, accountId)
   return changed
+}
+
+export async function importCellArchive(text: string, accountId?: string) {
+  const { ordered, failures, originalIds } = prepareArchiveImport(text)
+  const inserted: DocumentRecord[] = []
+  const mapped = new Map<string, string>()
+  for (const { record, refs, row } of ordered) {
+    const unresolved = refs.find(ref => !mapped.has(ref.to))
+    if (unresolved) {
+      failures.push({ row, id: record.id, reason: 'dependency', details: `${unresolved.field} → ${unresolved.to}` })
+      continue
+    }
+    const fields = { ...record.fields }
+    for (const { field, to } of refs) fields[field] = `doc:${mapped.get(to)}`
+    try {
+      const saved = await appendImportedDocument({ ...record, fields }, originalIds, accountId)
+      inserted.push(saved)
+      mapped.set(record.id, saved.id)
+    } catch {
+      failures.push({ row, id: record.id, reason: 'save' })
+    }
+  }
+  return { inserted, failures: failures.sort((a, b) => a.row - b.row) }
+}
+
+async function appendImportedDocument(record: DocumentRecord, originalIds: Set<string>, accountId?: string) {
+  let saved = record
+  await transaction('readwrite', tx => {
+    const store = tx.objectStore(storeName)
+    const lookup = store.getKey(record.id)
+    lookup.onsuccess = () => {
+      if (lookup.result === undefined && record.id !== localSeedId) {
+        writeRecord(tx, saved)
+        return
+      }
+      // Look up replacement keys in the same write transaction as the insert.
+      const allocate = () => {
+        let id: string
+        do { id = crypto.randomUUID() } while (originalIds.has(id))
+        const candidate = store.getKey(id)
+        candidate.onsuccess = () => {
+          if (candidate.result !== undefined) allocate()
+          else {
+            saved = { ...record, id }
+            writeRecord(tx, saved)
+          }
+        }
+      }
+      allocate()
+    }
+    return lookup
+  }, accountId)
+  return saved
 }

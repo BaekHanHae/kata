@@ -2,6 +2,7 @@ import { ArrowUp, BookOpen, Braces, Calculator, ClipboardList, FileCheck, FileTe
 import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { AccountSettings, AuthForm, accountLabels } from './components/account'
+import { CellTransfer } from './components/cell-transfer'
 import { DocumentSearch } from './components/document-search'
 import { CellSyncCard, cellLabels } from './components/cell-sync'
 import { CellTokens, DraftInbox } from './components/cell-management'
@@ -470,10 +471,16 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
       records={recent} onOpen={openDocument} onReference={referenceDraft
         ? estimate => updateDraft({ ...referenceDraft, estimate, referenceFailed: false }) : undefined} />
     <SettingsDialog dialogRef={settingsRef} locale={locale} theme={theme} onLocale={setLocale} onTheme={setTheme} t={t} onClose={() => setSettingsOpen(false)}
-      account={settingsOpen ? <>
-        <AccountSettings session={session} locale={locale} onSignedIn={onSignedIn} />
-        {accountId && cellSync.state.exists && <CellTokens accountId={accountId} locale={locale} />}
-      </> : null} />
+      account={<>
+        {settingsOpen && <>
+          <AccountSettings session={session} locale={locale} onSignedIn={onSignedIn} />
+          {accountId && cellSync.state.exists && <CellTokens accountId={accountId} locale={locale} />}
+        </>}
+        <CellTransfer accountId={accountId} locale={locale}
+          onPrepare={async () => !accountId || (!navigator.onLine && cellSync.state.exists === false)
+            || await cellSync.refreshForTransfer() === true}
+          onImported={records => { applySyncedDocuments(records); cellSync.sync() }} />
+      </>} />
   </div>
 }
 
