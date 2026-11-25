@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=1280, initial-scale=1">
+  <title>Kata · HyperFrames render test</title>
+  <link rel="stylesheet" href="assets/fonts/noto-sans-jp.css">
+  <style>
+    @font-face {
+      font-family: 'Pretendard Variable';
+      src: url('assets/fonts/PretendardVariable.woff2') format('woff2');
+      font-weight: 45 920;
+    }
+    :root {
+      --ink: #1f2124;
+      --paper: #fff;
+      --dim: #f4f4f2;
+      --indigo: #26418f;
+      --pass: #1e7f4f;
+      font-family: 'Pretendard Variable', sans-serif;
+      color: var(--ink);
+      background: var(--paper);
+      font-variant-numeric: tabular-nums;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    #spike { background: var(--paper); position: relative; width: 1280px; height: 720px; overflow: hidden; }
+    .content { position: absolute; inset: 72px 128px; display: flex; flex-direction: column; }
+    h1, h2, p, dl { margin: 0; }
+    h1 { font-size: 42px; font-weight: 700; letter-spacing: .06em; }
+    h2 { font-size: 28px; font-weight: 600; }
+    .sheet { margin-top: 28px; padding: 26px 30px; background: var(--dim); }
+    .entry { height: 52px; padding: 12px 15px; margin-top: 12px; border: 1px solid var(--indigo); background: var(--paper); }
+    #typed { font-size: 24px; white-space: nowrap; }
+    .fields { display: grid; gap: 8px; margin-top: 18px; }
+    .field-row { display: grid; grid-template-columns: 160px 1fr; min-height: 42px; align-items: center; font-size: 23px; padding-inline: 12px; background: var(--paper); }
+    dt { font-weight: 600; }
+    dd { margin: 0; }
+    #pass-label { color: var(--pass); font-weight: 700; font-size: 25px; margin-top: 24px; }
+    .font-check { display: flex; align-items: baseline; gap: 42px; margin-top: auto; font-size: 25px; font-weight: 500; }
+    .font-check [lang='ja'] { font-family: 'Kata Noto Sans JP', sans-serif; }
+  </style>
+  <script src="assets/gsap.min.js"></script>
+</head>
+<body>
+  <main id="spike" data-composition-id="spike" data-start="0" data-duration="10" data-width="1280" data-height="720" data-fps="30">
+    <div class="content">
+      <header><h1 lang="en">KATA</h1></header>
+      <section class="sheet" aria-labelledby="work-title">
+        <h2 id="work-title">작업지시</h2>
+        <div class="entry"><span id="typed"></span></div>
+        <dl class="fields">
+          <div id="assignee" class="field-row"><dt>담당</dt><dd>나</dd></div>
+          <div id="due" class="field-row"><dt>기한</dt><dd>2026-11-28</dd></div>
+          <div id="task" class="field-row"><dt>할일</dt><dd>안건 모으기</dd></div>
+        </dl>
+        <p id="pass-label">검사 통과</p>
+      </section>
+      <footer class="font-check"><p lang="en">One sentence, three checked fields.</p><p lang="ja">入力内容を確認しました</p></footer>
+    </div>
+  </main>
+  <script>
+    const text = Array.from('담당은 나, 기한은 2026-11-28, 할일: 안건 모으기');
+    const typed = document.getElementById('typed');
+    const reveal = { letters: 0 };
+    const timeline = gsap.timeline({ paused: true });
+    timeline.to(reveal, {
+      letters: text.length,
+      duration: 2.75,
+      ease: 'none',
+      onUpdate: () => { typed.textContent = text.slice(0, Math.floor(reveal.letters)).join(''); },
+    }, 0.5);
+    timeline.fromTo('#assignee, #due, #task', { opacity: 0, y: 8 },
+      { opacity: 1, y: 0, duration: 0.4, stagger: 0.85, ease: 'power1.out' }, 3.7);
+    timeline.fromTo('#pass-label', { opacity: 0 }, { opacity: 1, duration: 0.4 }, 7.25);
+    window.__timelines = window.__timelines || {};
+    window.__timelines.spike = timeline;
+  </script>
+</body>
+</html>
