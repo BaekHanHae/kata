@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>TYPE-1 기준 화면 — 새 타입 만들기</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: "Pretendard Variable", Pretendard, "Noto Sans JP", sans-serif; background: #E9E9E6; color: #1F2124; padding: 28px; }
+  .note { max-width: 1080px; margin: 0 auto 14px; font-size: 13px; color: #555; }
+  .app { max-width: 1080px; margin: 0 auto; background: #fff; border: 1px solid #D8D8D4; display: grid; grid-template-columns: 1.25fr 1fr; min-height: 560px; }
+  .left { padding: 28px; border-right: 1px solid #E3E3DF; }
+  .right { padding: 28px; background: #F4F4F2; }
+  h1 { font-size: 20px; font-weight: 700; }
+  .label { font-size: 13px; font-weight: 600; color: #55595F; margin: 22px 0 8px; }
+  .name-input { border: 1px solid #C9C9C4; border-radius: 8px; padding: 11px 14px; font-size: 16px; font-weight: 600; }
+  .row { display: flex; align-items: center; gap: 8px; border: 1px solid #E3E3DF; border-radius: 8px; padding: 10px 12px; margin-top: 8px; background: #fff; }
+  .row .fname { font-weight: 600; font-size: 15px; flex: 1; }
+  .kind { background: #26418F; color: #fff; font-size: 12px; font-weight: 600; border-radius: 999px; padding: 3px 10px; }
+  .kind.alt { background: #fff; color: #26418F; border: 1px solid #26418F; }
+  .req { font-size: 12px; font-weight: 700; color: #C93A2E; }
+  .req.off { color: #8A8D91; font-weight: 500; }
+  .del { color: #8A8D91; font-size: 13px; }
+  .add { margin-top: 12px; border: 1.5px dashed #26418F; color: #26418F; border-radius: 8px; padding: 11px; text-align: center; font-weight: 600; font-size: 14px; }
+  .save { margin-top: 24px; background: #26418F; color: #fff; border-radius: 8px; padding: 12px; text-align: center; font-weight: 600; }
+  .doc { background: #fff; border: 1px solid #E3E3DF; border-radius: 10px; padding: 18px; }
+  .doc h2 { font-size: 17px; font-weight: 700; margin-bottom: 10px; }
+  .f { display: flex; gap: 10px; font-size: 14px; padding: 6px 0; border-bottom: 1px solid #F0F0ED; }
+  .f b { width: 74px; color: #55595F; font-weight: 600; }
+  .f .empty { color: #B7791F; }
+  .check { margin-top: 14px; font-size: 13px; line-height: 1.7; color: #333; }
+  .check b { color: #1E7F4F; }
+  ul.spec { max-width: 1080px; margin: 16px auto 0; font-size: 14px; line-height: 1.7; color: #333; padding-left: 18px; }
+</style>
+</head>
+<body>
+<p class="note">SHEET-TYPE-1 기준 화면 — 왼쪽에서 칸을 정의하고, 오른쪽 미리보기가 그 자리에서 문서 모양과 검사 규칙으로 바뀐다. 값 종류는 타이핑이 아니라 선택으로 고른다 (제품 원칙).</p>
+<div class="app">
+  <div class="left">
+    <h1>새 타입 만들기</h1>
+    <p class="label">타입 이름</p>
+    <div class="name-input">회의록</div>
+    <p class="label">칸 목록</p>
+    <div class="row"><span class="fname">제목</span><span class="kind">짧은 글</span><span class="req">필수</span><span class="del">삭제</span></div>
+    <div class="row"><span class="fname">날짜</span><span class="kind alt">날짜</span><span class="req">필수</span><span class="del">삭제</span></div>
+    <div class="row"><span class="fname">참석자</span><span class="kind alt">목록</span><span class="req off">선택</span><span class="del">삭제</span></div>
+    <div class="row"><span class="fname">결정 사항</span><span class="kind alt">긴 글</span><span class="req off">선택</span><span class="del">삭제</span></div>
+    <div class="row"><span class="fname">상태</span><span class="kind alt">선택지</span><span class="req">필수</span><span class="del">삭제</span></div>
+    <div class="add">＋ 칸 추가 (이름 입력 → 값 종류 선택 → 필수 여부)</div>
+    <div class="save">타입 저장</div>
+  </div>
+  <div class="right">
+    <p class="label" style="margin-top:0">미리보기 — 이 타입의 빈 문서</p>
+    <div class="doc">
+      <h2>회의록</h2>
+      <div class="f"><b>제목</b><span class="empty">비어 있음 (필수)</span></div>
+      <div class="f"><b>날짜</b><span class="empty">비어 있음 (필수)</span></div>
+      <div class="f"><b>참석자</b><span>—</span></div>
+      <div class="f"><b>결정 사항</b><span>—</span></div>
+      <div class="f"><b>상태</b><span class="empty">초안 / 확정 중 선택</span></div>
+    </div>
+    <p class="check">검사 규칙: 필수 칸 3개(제목·날짜·상태)가 비면 저장되지 않고 되묻습니다. <b>이 타입은 저장 즉시 문서 작성·검색에서 쓸 수 있습니다.</b></p>
+  </div>
+</div>
+<ul class="spec">
+  <li>모바일에서는 한 열로 쌓인다: 정의가 위, 미리보기는 아래 또는 탭 전환.</li>
+  <li>내장 타입(작업지시·견적서·청구서)은 이 화면에서 보기만 되고 고칠 수 없다 (1차 범위).</li>
+  <li>색·서체는 BRAND.md 토큰만 쓴다.</li>
+</ul>
+</body>
+</html>
