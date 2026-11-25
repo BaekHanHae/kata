@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>HOME-4 기준 화면 — 히어로/데모 무대 (고정 높이)</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: "Pretendard Variable", Pretendard, "Noto Sans JP", sans-serif; background: #E9E9E6; color: #1F2124; padding: 28px; }
+  .note { max-width: 1180px; margin: 0 auto 14px; font-size: 13px; color: #555; }
+  .page { max-width: 1180px; margin: 0 auto; background: #FFFFFF; border: 1px solid #D8D8D4; padding: 56px 64px 0; }
+  .hero { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; }
+  h1 { font-size: 44px; line-height: 1.15; font-weight: 700; letter-spacing: -0.01em; }
+  .sub { margin-top: 18px; font-size: 17px; line-height: 1.5; color: #3A3D42; }
+  .cta { margin-top: 28px; display: flex; gap: 12px; }
+  .btn-primary { background: #26418F; color: #fff; padding: 12px 20px; border-radius: 8px; font-weight: 600; font-size: 15px; }
+  .btn-ghost { border: 1px solid #C9C9C4; padding: 12px 20px; border-radius: 8px; font-weight: 500; font-size: 15px; }
+  .stage { position: relative; border: 1.5px solid #26418F; border-radius: 12px; height: 520px; padding: 20px; background: #F4F4F2; }
+  .stage .tag { position: absolute; top: -11px; left: 16px; background: #26418F; color: #fff; font-size: 12px; font-weight: 600; padding: 2px 10px; border-radius: 999px; }
+  .input { background: #fff; border: 1px solid #D8D8D4; border-radius: 8px; padding: 14px; font-size: 15px; min-height: 76px; }
+  .input .cursor { color: #26418F; font-weight: 700; }
+  .chips { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+  .chip { border: 1px solid #C9C9C4; background: #fff; border-radius: 999px; padding: 5px 12px; font-size: 13px; }
+  .reserved { margin-top: 16px; border: 2px dashed #B7791F; border-radius: 8px; height: 268px; padding: 14px; background: #FFFDF5; }
+  .reserved .r-tag { font-size: 12px; font-weight: 700; color: #B7791F; }
+  .field { display: flex; gap: 10px; margin-top: 12px; font-size: 14px; }
+  .field b { width: 86px; font-weight: 600; color: #55595F; }
+  .pass { margin-top: 14px; background: #1E7F4F; color: #fff; border-radius: 6px; padding: 8px 12px; font-size: 14px; font-weight: 600; }
+  .dim { color: #8A8D91; font-size: 13px; margin-top: 10px; }
+  .ruler { max-width: 1180px; margin: 0 auto; display: flex; align-items: center; gap: 12px; padding: 10px 0; color: #26418F; font-size: 13px; font-weight: 600; }
+  .ruler::before, .ruler::after { content: ""; flex: 1; border-top: 2px dashed #26418F; }
+  .next { max-width: 1180px; margin: 0 auto; background: #fff; border: 1px solid #D8D8D4; border-top: none; padding: 40px 64px; }
+  .next h2 { font-size: 28px; font-weight: 700; }
+  .cta-band { max-width: 1180px; margin: 0 auto; background: #1F2124; color: #fff; padding: 44px 64px; display: flex; justify-content: space-between; align-items: center; }
+  .cta-band .big { font-size: 24px; font-weight: 700; }
+  .cta-band .btn-primary { background: #fff; color: #1F2124; }
+  ul.spec { max-width: 1180px; margin: 16px auto 0; font-size: 14px; line-height: 1.7; color: #333; padding-left: 18px; }
+</style>
+</head>
+<body>
+<p class="note">SHEET-HOME-4 기준 화면 — 핵심은 하나: <b>데모 무대의 높이를 처음부터 고정</b>해 결과 패널이 떠도 페이지가 1px도 안 움직이게 한다. 수치는 데스크톱 기준 예시값이며, 무대 높이는 실제 패널 최대 높이로 맞춘다.</p>
+
+<div class="page">
+  <div class="hero">
+    <div>
+      <h1>Work documents<br>with a type.</h1>
+      <p class="sub">Write a sentence. Kata fills the fields and checks what’s missing.</p>
+      <div class="cta"><span class="btn-primary">Open the app</span><span class="btn-ghost">Read the docs</span></div>
+      <p class="dim">왼쪽 열: 헤드라인·부문구·CTA가 위쪽에 모이고, 아래 빈 공간은 줄인다 (섹션 간격을 좁혀 전체를 위로 당김).</p>
+    </div>
+    <div class="stage">
+      <span class="tag">데모 무대 — 높이 고정 520px (예시)</span>
+      <div class="input">Mina will collect agenda items and book a room by November 28.<span class="cursor">▍</span></div>
+      <div class="chips"><span class="chip">예문 1</span><span class="chip">예문 2</span><span class="chip">예문 3</span></div>
+      <div class="reserved">
+        <span class="r-tag">결과 패널 예약 공간 — 처음부터 확보. 내용은 이 안에서만 바뀐다</span>
+        <div class="field"><b>Assignee</b><span>Mina</span></div>
+        <div class="field"><b>Due date</b><span>November 28</span></div>
+        <div class="field"><b>Tasks</b><span>Collect agenda items · Book a room</span></div>
+        <div class="pass">✓ Check passed</div>
+      </div>
+    </div>
+  </div>
+  <div style="height:56px"></div>
+</div>
+
+<div class="ruler">섹션 간격 96px로 통일 (현재 약 180px)</div>
+
+<div class="next"><h2>See what a document can do</h2><p class="dim">이 제목의 위치가 데모 루프 전·후로 변하지 않는 것이 완료 조건이다.</p></div>
+
+<div class="ruler">마지막 CTA는 별도 띠로 분리</div>
+
+<div class="cta-band"><span class="big">Make your first work order</span><span class="btn-primary">Open the app</span></div>
+
+<ul class="spec">
+  <li>무대 높이는 결과 패널이 가장 클 때 기준으로 고정한다. 재생 중에는 패널 내용이 안에서 페이드/교체만 한다.</li>
+  <li>모바일(390px): 무대는 열 아래로 쌓이되 높이는 같은 원칙으로 고정하고, 예문 칩은 줄바꿈을 허용한다.</li>
+  <li>색·서체는 BRAND.md 토큰만 쓴다. 그라데이션·장식 이미지는 넣지 않는다.</li>
+</ul>
+</body>
+</html>
