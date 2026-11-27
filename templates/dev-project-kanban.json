@@ -1,0 +1,811 @@
+{
+  "format": "kata-cell",
+  "version": 1,
+  "types": [
+    {
+      "fields": [
+        {
+          "glass": true,
+          "name": "제목",
+          "required": true,
+          "type": "word"
+        },
+        {
+          "glass": true,
+          "name": "담당",
+          "required": true,
+          "type": "person"
+        },
+        {
+          "glass": true,
+          "name": "기한",
+          "required": true,
+          "type": "date"
+        },
+        {
+          "glass": true,
+          "name": "상태",
+          "required": true,
+          "type": "status",
+          "values": [
+            "대기",
+            "진행중",
+            "완료",
+            "보류"
+          ]
+        },
+        {
+          "glass": false,
+          "name": "할일",
+          "required": true,
+          "type": "list"
+        },
+        {
+          "glass": false,
+          "name": "금지",
+          "required": false,
+          "type": "list"
+        },
+        {
+          "glass": false,
+          "name": "참조문서",
+          "required": false,
+          "type": "ref"
+        },
+        {
+          "glass": false,
+          "name": "메모",
+          "required": false,
+          "type": "text"
+        }
+      ],
+      "page_budget_lines": 6,
+      "type_name": "작업지시",
+      "type_version": 1
+    },
+    {
+      "fields": [
+        {
+          "glass": true,
+          "name": "건명",
+          "required": true,
+          "type": "word"
+        },
+        {
+          "glass": true,
+          "name": "거래처",
+          "required": true,
+          "type": "word"
+        },
+        {
+          "glass": true,
+          "name": "담당",
+          "required": true,
+          "type": "person"
+        },
+        {
+          "glass": true,
+          "name": "유효기한",
+          "required": true,
+          "type": "date"
+        },
+        {
+          "glass": true,
+          "name": "상태",
+          "required": true,
+          "type": "status",
+          "values": [
+            "작성중",
+            "제출됨",
+            "승인",
+            "거절"
+          ]
+        },
+        {
+          "glass": false,
+          "name": "항목",
+          "required": true,
+          "type": "items"
+        },
+        {
+          "glass": false,
+          "name": "개정원본",
+          "required": false,
+          "type": "ref"
+        },
+        {
+          "glass": false,
+          "name": "메모",
+          "required": false,
+          "type": "text"
+        }
+      ],
+      "page_budget_lines": 6,
+      "type_name": "견적서",
+      "type_version": 1
+    },
+    {
+      "fields": [
+        {
+          "glass": true,
+          "name": "건명",
+          "required": true,
+          "type": "word"
+        },
+        {
+          "glass": true,
+          "name": "거래처",
+          "required": true,
+          "type": "word"
+        },
+        {
+          "glass": true,
+          "name": "담당",
+          "required": true,
+          "type": "person"
+        },
+        {
+          "glass": true,
+          "name": "청구일",
+          "required": true,
+          "type": "date"
+        },
+        {
+          "glass": true,
+          "name": "입금기한",
+          "required": true,
+          "type": "date"
+        },
+        {
+          "glass": true,
+          "name": "상태",
+          "required": true,
+          "type": "status",
+          "values": [
+            "작성중",
+            "발행됨",
+            "입금완료",
+            "연체"
+          ]
+        },
+        {
+          "glass": false,
+          "name": "근거견적",
+          "required": true,
+          "type": "ref"
+        },
+        {
+          "glass": false,
+          "name": "항목",
+          "required": true,
+          "type": "items"
+        },
+        {
+          "glass": false,
+          "name": "메모",
+          "required": false,
+          "type": "text"
+        }
+      ],
+      "page_budget_lines": 6,
+      "type_name": "청구서",
+      "type_version": 1
+    },
+    {
+      "fields": [
+        {
+          "glass": true,
+          "name": "이름",
+          "required": true,
+          "type": "word"
+        },
+        {
+          "glass": true,
+          "name": "한줄정의",
+          "required": true,
+          "type": "word"
+        },
+        {
+          "glass": true,
+          "name": "현재단계",
+          "required": true,
+          "type": "status",
+          "values": [
+            "설계",
+            "원형검증",
+            "화면구현",
+            "핵심루프개발",
+            "계정개발",
+            "출시"
+          ]
+        },
+        {
+          "glass": true,
+          "name": "공개범위",
+          "required": true,
+          "type": "status",
+          "values": [
+            "비공개",
+            "일부공개",
+            "공개"
+          ]
+        },
+        {
+          "glass": false,
+          "name": "모토",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "glass": false,
+          "name": "타겟",
+          "required": true,
+          "type": "list"
+        },
+        {
+          "glass": false,
+          "name": "핵심개념",
+          "required": true,
+          "type": "list"
+        },
+        {
+          "glass": false,
+          "name": "계획",
+          "required": true,
+          "type": "list"
+        },
+        {
+          "glass": false,
+          "name": "미결사항",
+          "required": false,
+          "type": "list"
+        },
+        {
+          "glass": false,
+          "name": "기준문서",
+          "required": true,
+          "type": "list"
+        },
+        {
+          "glass": false,
+          "name": "갱신일",
+          "required": true,
+          "type": "date"
+        }
+      ],
+      "page_budget_lines": 6,
+      "type_name": "프로젝트 개요",
+      "type_version": 1
+    },
+    {
+      "type_name": "사용자 정의 타입",
+      "type_version": 1,
+      "page_budget_lines": 6,
+      "fields": [
+        {
+          "name": "정의",
+          "type": "object",
+          "required": true
+        }
+      ]
+    },
+    {
+      "type_name": "사용자 정의 문서",
+      "type_version": 1,
+      "page_budget_lines": 6,
+      "fields": [
+        {
+          "name": "타입정의",
+          "type": "ref",
+          "required": true
+        },
+        {
+          "name": "정의",
+          "type": "object",
+          "required": true
+        },
+        {
+          "name": "값",
+          "type": "object",
+          "required": true
+        }
+      ]
+    }
+  ],
+  "documents": [
+    {
+      "id": "90e3338f-a8d9-4768-aaca-ee76b55a7fb9",
+      "type": "사용자 정의 문서",
+      "fields": {
+        "타입정의": "doc:45e3a6f4-6689-4032-a7ee-a3cc67e746fe",
+        "정의": {
+          "key": "c03b6108-ff68-4d7c-8ad5-b28602d1647b",
+          "revision": 1,
+          "name": "개발 작업",
+          "fields": [
+            {
+              "name": "제목",
+              "type": "word",
+              "required": true
+            },
+            {
+              "name": "프로젝트",
+              "type": "ref",
+              "required": true
+            },
+            {
+              "name": "상태",
+              "type": "status",
+              "required": true,
+              "values": [
+                "백로그",
+                "할일",
+                "진행중",
+                "검토",
+                "완료"
+              ]
+            },
+            {
+              "name": "담당",
+              "type": "word",
+              "required": false
+            },
+            {
+              "name": "기한",
+              "type": "date",
+              "required": false
+            },
+            {
+              "name": "우선순위",
+              "type": "status",
+              "required": false,
+              "values": [
+                "상",
+                "중",
+                "하"
+              ]
+            },
+            {
+              "name": "관련 링크",
+              "type": "word",
+              "required": false
+            },
+            {
+              "name": "메모·금지",
+              "type": "text",
+              "required": false
+            }
+          ]
+        },
+        "값": {
+          "제목": "견적서 PDF 스킨 설계",
+          "프로젝트": "doc:192f52ce-62a2-4822-bc93-e73b66508d44",
+          "상태": "백로그",
+          "메모·금지": "PLAN-output 1단계. 타입 정의 + 가짜 샘플로 저작"
+        }
+      },
+      "createdAt": "2026-11-27T13:44:46.640Z",
+      "updatedAt": "2026-11-27T13:44:46.640Z",
+      "typeVersion": 1
+    },
+    {
+      "id": "7559a262-90dc-452b-8f0f-c1e31e49ee9f",
+      "type": "사용자 정의 문서",
+      "fields": {
+        "타입정의": "doc:45e3a6f4-6689-4032-a7ee-a3cc67e746fe",
+        "정의": {
+          "key": "c03b6108-ff68-4d7c-8ad5-b28602d1647b",
+          "revision": 1,
+          "name": "개발 작업",
+          "fields": [
+            {
+              "name": "제목",
+              "type": "word",
+              "required": true
+            },
+            {
+              "name": "프로젝트",
+              "type": "ref",
+              "required": true
+            },
+            {
+              "name": "상태",
+              "type": "status",
+              "required": true,
+              "values": [
+                "백로그",
+                "할일",
+                "진행중",
+                "검토",
+                "완료"
+              ]
+            },
+            {
+              "name": "담당",
+              "type": "word",
+              "required": false
+            },
+            {
+              "name": "기한",
+              "type": "date",
+              "required": false
+            },
+            {
+              "name": "우선순위",
+              "type": "status",
+              "required": false,
+              "values": [
+                "상",
+                "중",
+                "하"
+              ]
+            },
+            {
+              "name": "관련 링크",
+              "type": "word",
+              "required": false
+            },
+            {
+              "name": "메모·금지",
+              "type": "text",
+              "required": false
+            }
+          ]
+        },
+        "값": {
+          "제목": "칸반 보드 뷰 지시서 + 목업",
+          "프로젝트": "doc:192f52ce-62a2-4822-bc93-e73b66508d44",
+          "상태": "백로그",
+          "메모·금지": "PLAN-kanban 2층. 화면 변경이라 목업 선행"
+        }
+      },
+      "createdAt": "2026-11-27T13:44:46.124Z",
+      "updatedAt": "2026-11-27T13:44:46.124Z",
+      "typeVersion": 1
+    },
+    {
+      "id": "315d2780-e691-4535-9bf6-c303f1f33d11",
+      "type": "사용자 정의 문서",
+      "fields": {
+        "타입정의": "doc:45e3a6f4-6689-4032-a7ee-a3cc67e746fe",
+        "정의": {
+          "key": "c03b6108-ff68-4d7c-8ad5-b28602d1647b",
+          "revision": 1,
+          "name": "개발 작업",
+          "fields": [
+            {
+              "name": "제목",
+              "type": "word",
+              "required": true
+            },
+            {
+              "name": "프로젝트",
+              "type": "ref",
+              "required": true
+            },
+            {
+              "name": "상태",
+              "type": "status",
+              "required": true,
+              "values": [
+                "백로그",
+                "할일",
+                "진행중",
+                "검토",
+                "완료"
+              ]
+            },
+            {
+              "name": "담당",
+              "type": "word",
+              "required": false
+            },
+            {
+              "name": "기한",
+              "type": "date",
+              "required": false
+            },
+            {
+              "name": "우선순위",
+              "type": "status",
+              "required": false,
+              "values": [
+                "상",
+                "중",
+                "하"
+              ]
+            },
+            {
+              "name": "관련 링크",
+              "type": "word",
+              "required": false
+            },
+            {
+              "name": "메모·금지",
+              "type": "text",
+              "required": false
+            }
+          ]
+        },
+        "값": {
+          "제목": "지불 조건 구조화 결정",
+          "프로젝트": "doc:192f52ce-62a2-4822-bc93-e73b66508d44",
+          "상태": "할일",
+          "기한": "2026-12-03"
+        }
+      },
+      "createdAt": "2026-11-27T13:44:45.560Z",
+      "updatedAt": "2026-11-27T13:44:45.560Z",
+      "typeVersion": 1
+    },
+    {
+      "id": "44b03f7c-4711-4d37-a4d7-d261a0a979e4",
+      "type": "사용자 정의 문서",
+      "fields": {
+        "타입정의": "doc:45e3a6f4-6689-4032-a7ee-a3cc67e746fe",
+        "정의": {
+          "key": "c03b6108-ff68-4d7c-8ad5-b28602d1647b",
+          "revision": 1,
+          "name": "개발 작업",
+          "fields": [
+            {
+              "name": "제목",
+              "type": "word",
+              "required": true
+            },
+            {
+              "name": "프로젝트",
+              "type": "ref",
+              "required": true
+            },
+            {
+              "name": "상태",
+              "type": "status",
+              "required": true,
+              "values": [
+                "백로그",
+                "할일",
+                "진행중",
+                "검토",
+                "완료"
+              ]
+            },
+            {
+              "name": "담당",
+              "type": "word",
+              "required": false
+            },
+            {
+              "name": "기한",
+              "type": "date",
+              "required": false
+            },
+            {
+              "name": "우선순위",
+              "type": "status",
+              "required": false,
+              "values": [
+                "상",
+                "중",
+                "하"
+              ]
+            },
+            {
+              "name": "관련 링크",
+              "type": "word",
+              "required": false
+            },
+            {
+              "name": "메모·금지",
+              "type": "text",
+              "required": false
+            }
+          ]
+        },
+        "값": {
+          "제목": "12/3 통합 보고 작성",
+          "프로젝트": "doc:192f52ce-62a2-4822-bc93-e73b66508d44",
+          "상태": "할일",
+          "기한": "2026-12-03",
+          "메모·금지": "C5 지불 조건 구조화 결정 + NM 절 + UD 재측정 제안 포함"
+        }
+      },
+      "createdAt": "2026-11-27T13:44:20.791Z",
+      "updatedAt": "2026-11-27T13:44:20.791Z",
+      "typeVersion": 1
+    },
+    {
+      "id": "192f52ce-62a2-4822-bc93-e73b66508d44",
+      "type": "사용자 정의 문서",
+      "fields": {
+        "타입정의": "doc:654ef7c0-fa67-48c9-873b-c25627779510",
+        "정의": {
+          "key": "4ee32bb9-3482-4bc9-b119-0b9133e13777",
+          "revision": 1,
+          "name": "프로젝트",
+          "fields": [
+            {
+              "name": "이름",
+              "type": "word",
+              "required": true
+            },
+            {
+              "name": "상태",
+              "type": "status",
+              "required": true,
+              "values": [
+                "진행중",
+                "보류",
+                "완료"
+              ]
+            },
+            {
+              "name": "목표·설명",
+              "type": "text",
+              "required": false
+            }
+          ]
+        },
+        "값": {
+          "이름": "카타",
+          "상태": "진행중",
+          "목표·설명": "개인 실사용 완성도. 수익화는 부차적 (2026-11-27 본인 확정)"
+        }
+      },
+      "createdAt": "2026-11-27T13:43:53.692Z",
+      "updatedAt": "2026-11-27T13:43:53.692Z",
+      "typeVersion": 1
+    },
+    {
+      "id": "45e3a6f4-6689-4032-a7ee-a3cc67e746fe",
+      "type": "사용자 정의 타입",
+      "fields": {
+        "정의": {
+          "key": "c03b6108-ff68-4d7c-8ad5-b28602d1647b",
+          "revision": 1,
+          "name": "개발 작업",
+          "fields": [
+            {
+              "name": "제목",
+              "type": "word",
+              "required": true
+            },
+            {
+              "name": "프로젝트",
+              "type": "ref",
+              "required": true
+            },
+            {
+              "name": "상태",
+              "type": "status",
+              "required": true,
+              "values": [
+                "백로그",
+                "할일",
+                "진행중",
+                "검토",
+                "완료"
+              ]
+            },
+            {
+              "name": "담당",
+              "type": "word",
+              "required": false
+            },
+            {
+              "name": "기한",
+              "type": "date",
+              "required": false
+            },
+            {
+              "name": "우선순위",
+              "type": "status",
+              "required": false,
+              "values": [
+                "상",
+                "중",
+                "하"
+              ]
+            },
+            {
+              "name": "관련 링크",
+              "type": "word",
+              "required": false
+            },
+            {
+              "name": "메모·금지",
+              "type": "text",
+              "required": false
+            }
+          ]
+        }
+      },
+      "createdAt": "2026-11-27T13:43:42.213Z",
+      "updatedAt": "2026-11-27T13:43:42.213Z",
+      "typeVersion": 1
+    },
+    {
+      "id": "654ef7c0-fa67-48c9-873b-c25627779510",
+      "type": "사용자 정의 타입",
+      "fields": {
+        "정의": {
+          "key": "4ee32bb9-3482-4bc9-b119-0b9133e13777",
+          "revision": 1,
+          "name": "프로젝트",
+          "fields": [
+            {
+              "name": "이름",
+              "type": "word",
+              "required": true
+            },
+            {
+              "name": "상태",
+              "type": "status",
+              "required": true,
+              "values": [
+                "진행중",
+                "보류",
+                "완료"
+              ]
+            },
+            {
+              "name": "목표·설명",
+              "type": "text",
+              "required": false
+            }
+          ]
+        }
+      },
+      "createdAt": "2026-11-27T13:43:19.024Z",
+      "updatedAt": "2026-11-27T13:43:19.024Z",
+      "typeVersion": 1
+    }
+  ],
+  "relations": [
+    {
+      "from": "90e3338f-a8d9-4768-aaca-ee76b55a7fb9",
+      "field": "타입정의",
+      "to": "45e3a6f4-6689-4032-a7ee-a3cc67e746fe"
+    },
+    {
+      "from": "90e3338f-a8d9-4768-aaca-ee76b55a7fb9",
+      "field": "값:프로젝트",
+      "to": "192f52ce-62a2-4822-bc93-e73b66508d44"
+    },
+    {
+      "from": "7559a262-90dc-452b-8f0f-c1e31e49ee9f",
+      "field": "타입정의",
+      "to": "45e3a6f4-6689-4032-a7ee-a3cc67e746fe"
+    },
+    {
+      "from": "7559a262-90dc-452b-8f0f-c1e31e49ee9f",
+      "field": "값:프로젝트",
+      "to": "192f52ce-62a2-4822-bc93-e73b66508d44"
+    },
+    {
+      "from": "315d2780-e691-4535-9bf6-c303f1f33d11",
+      "field": "타입정의",
+      "to": "45e3a6f4-6689-4032-a7ee-a3cc67e746fe"
+    },
+    {
+      "from": "315d2780-e691-4535-9bf6-c303f1f33d11",
+      "field": "값:프로젝트",
+      "to": "192f52ce-62a2-4822-bc93-e73b66508d44"
+    },
+    {
+      "from": "44b03f7c-4711-4d37-a4d7-d261a0a979e4",
+      "field": "타입정의",
+      "to": "45e3a6f4-6689-4032-a7ee-a3cc67e746fe"
+    },
+    {
+      "from": "44b03f7c-4711-4d37-a4d7-d261a0a979e4",
+      "field": "값:프로젝트",
+      "to": "192f52ce-62a2-4822-bc93-e73b66508d44"
+    },
+    {
+      "from": "192f52ce-62a2-4822-bc93-e73b66508d44",
+      "field": "타입정의",
+      "to": "654ef7c0-fa67-48c9-873b-c25627779510"
+    }
+  ]
+}
