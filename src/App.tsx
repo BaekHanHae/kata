@@ -1,4 +1,4 @@
-import { ArrowUp, BookOpen, Braces, Calculator, ClipboardList, FileCheck, FileText, Link, Menu, Mic, Plus, Receipt, Search, Settings, Stamp, X } from 'lucide-react'
+import { ArrowUp, BookOpen, Braces, Calculator, ClipboardList, FileCheck, FileText, Link, List, Menu, Mic, Plus, Receipt, Search, Settings, Stamp, X } from 'lucide-react'
 import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { AccountSettings, AuthForm, accountLabels } from './components/account'
@@ -8,6 +8,7 @@ import { CellSyncCard, cellLabels } from './components/cell-sync'
 import { CellTokens, DraftInbox } from './components/cell-management'
 import { CustomDocumentCard, TypeDialog, typeLabels, type TypePanel } from './components/custom-types'
 import { RevisionPanel } from './components/revisions'
+import { boardLabels, TypeBoard, type BoardType } from './components/type-board'
 import { authClient, type AuthSession } from './lib/auth-client'
 import { StoredDocumentCard, WorkOrderQuestions, workOrderLabels } from './components/work-order'
 import { firstExample, guideLabels, guideStateKey, secondExample, WorkOrderGuide, type Guide } from './components/work-order-guide'
@@ -152,10 +153,11 @@ function AccountEntry({ locale, pending, onEnter }: { locale: Locale; pending: b
 
 const typeItems = [['workOrder', ClipboardList], ['estimate', Calculator], ['invoice', Receipt], ['approval', Stamp]] as const
 
-function SidebarContent({ t, recent, onOpen, localNotice, onNew, onDocument, onSettings, onSearch, onNavigate, guideTitle, onGuide }: {
+function SidebarContent({ t, recent, onOpen, localNotice, onNew, onDocument, onSettings, onSearch, onNavigate, guideTitle, onGuide, browseLabel, onBrowse }: {
   t: Copy; onNew: () => void; onDocument: (kind: DocKind) => void; onSettings: () => void; onSearch: () => void; onNavigate?: () => void
   recent: DocumentRecord[]; onOpen: (record: DocumentRecord) => void; localNotice: string
   guideTitle: string; onGuide: () => void
+  browseLabel: string; onBrowse: () => void
 }) {
   return <div className="sidebar-inner">
     <div className="sidebar-brand"><Wordmark compact /></div>
@@ -163,6 +165,9 @@ function SidebarContent({ t, recent, onOpen, localNotice, onNew, onDocument, onS
     <nav aria-label={t.documentTypes}>
       <p className="nav-label">{t.documentTypes}</p>
       <ul>{typeItems.map(([key, Icon]) => <li key={key}><button type="button" onClick={() => { if (key !== 'approval') onDocument(key); onNavigate?.() }}><Icon aria-hidden="true" /><span>{t[key]}</span></button></li>)}</ul>
+      <button type="button" className="browse-types-link" onClick={() => { onBrowse(); onNavigate?.() }}>
+        <List aria-hidden="true" /><span>{browseLabel}</span>
+      </button>
     </nav>
     <nav className="recent-nav" aria-label={t.recent}>
       <p className="nav-label">{t.recent}</p>
@@ -258,6 +263,8 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
   const [draft, setDraft] = useState('')
   const [draftType, setDraftType] = useState<DraftType>('workOrder')
   const [collapsed, setCollapsed] = useState(false)
+  const [browse, setBrowse] = useState(false)
+  const [browseType, setBrowseType] = useState(workOrderSchema.type_name)
   const [recent, setRecent] = useState<DocumentRecord[]>([])
   const [readFailed, setReadFailed] = useState(false)
   const [seedInvalid, setSeedInvalid] = useState(false)
@@ -330,6 +337,7 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }) }, [messages, guide?.step])
 
   const startGuide = () => {
+    setBrowse(false)
     setGuide({ step: 1 })
     endRef.current?.scrollIntoView({ block: 'nearest' })
   }
@@ -350,10 +358,12 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
     })
   }
   const addDocument = (document: DocKind) => {
+    setBrowse(false)
     const id = ++sequence.current
     setMessages(items => [...items, { id, kind: 'document', document }])
   }
   const openDocument = (record: DocumentRecord) => {
+    setBrowse(false)
     const id = ++sequence.current
     setMessages(items => [...items, { id, kind: 'saved-document', record }])
   }
@@ -367,7 +377,10 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
     }
     cellSync.sync()
   }
-  const newDocument = () => setMessages([{ id: ++sequence.current, kind: 'text', role: 'assistant', text: 'empty' }])
+  const newDocument = () => {
+    setBrowse(false)
+    setMessages([{ id: ++sequence.current, kind: 'text', role: 'assistant', text: 'empty' }])
+  }
   function onRevisionSaved(record: DocumentRecord) {
     setRecent(items => [record, ...items.filter(item => item.id !== record.id)])
     setMessages(items => items.map(item => item.kind === 'saved-document' && item.record.id === record.id
@@ -451,12 +464,23 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
     recent: recent.filter(record => record.type !== customDefinitionType), onOpen: openDocument, onSearch: openSearch,
     localNotice: readFailed ? workCopy.readError : cellSync.state.exists ? cellLabels[locale].synced : workCopy.local,
     guideTitle: guideLabels[locale].title, onGuide: startGuide,
+    browseLabel: boardLabels[locale].browse, onBrowse: () => setBrowse(true),
   }
   const estimates = recent.filter(record => record.type === estimateSchema.type_name)
+  const boardTypes: BoardType[] = [
+    { key: workOrderSchema.type_name, name: t.workOrder, fields: workOrderSchema.fields },
+    { key: estimateSchema.type_name, name: t.estimate, fields: estimateSchema.fields },
+    { key: invoiceSchema.type_name, name: t.invoice, fields: invoiceSchema.fields },
+    { key: projectSchema.type_name, name: t.projectOverview, fields: projectSchema.fields },
+    ...customTypes.map(({ definition }) => ({ key: definition.key, name: definition.name, fields: definition.fields })),
+  ]
+  const currentBoardType = boardTypes.find(item => item.key === browseType) ?? boardTypes[0]
+  const boardRecords = recentProps.recent.filter(record => record.type === customDocumentType
+    ? customDocumentDetails(record.fields)?.definition.key === currentBoardType.key : record.type === currentBoardType.key)
   return <div className={collapsed ? 'app-shell sidebar-collapsed' : 'app-shell'}>
     <aside className="desktop-sidebar"><SidebarContent {...recentProps} t={t} onNew={newDocument} onDocument={addDocument} onSettings={openSettings} /></aside>
     <dialog id="mobile-navigation" className="mobile-nav" ref={navRef} aria-label={t.menu} onClick={(event) => { if (event.target === event.currentTarget) event.currentTarget.close() }}><div><Button variant="ghost" size="icon" aria-label={t.close} className="drawer-close" onClick={() => navRef.current?.close()}><X aria-hidden="true" /></Button><SidebarContent {...recentProps} t={t} onNew={newDocument} onDocument={addDocument} onSettings={openSettings} onNavigate={() => navRef.current?.close()} /></div></dialog>
-    <main className="chat-main">
+    <main className={browse ? 'chat-main is-type-board' : 'chat-main'}>
       <header className="app-header"><div><Button variant="ghost" size="icon" aria-label={t.menu} aria-expanded={!collapsed} className="desktop-menu" onClick={() => setCollapsed((value) => !value)}><Menu aria-hidden="true" /></Button><Button variant="ghost" size="icon" aria-label={t.menu} aria-controls="mobile-navigation" className="mobile-menu" onClick={() => navRef.current?.showModal()}><Menu aria-hidden="true" /></Button><div><p>{t.workspace}</p><span>LOCAL CELL / 9 TYPES</span></div></div><Button variant="ghost" size="icon" aria-label={t.search} aria-haspopup="dialog" onClick={openSearch}><Search aria-hidden="true" /></Button></header>
       {accountId && <CellSyncCard sync={cellSync} locale={locale} actions={cellSync.state.exists
         ? <DraftInbox accountId={accountId} locale={locale} onConfirm={cellSync.sync} /> : undefined} />}
@@ -513,6 +537,9 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
           <Button type="button" variant="ghost" onClick={() => openTypes({ mode: 'new' })}><Plus aria-hidden="true" />{typeCopy.newType}</Button>
         </fieldset>
         <form className="composer" onSubmit={(event) => { event.preventDefault(); submitText() }}><Button type="button" variant="ghost" size="icon" aria-label={t.attach}><Plus aria-hidden="true" /></Button><label className="sr-only" htmlFor="message-input">{t.message}</label><textarea ref={textareaRef} id="message-input" name="message" rows={1} value={draft} placeholder={t.message} onChange={(event) => setDraft(event.target.value)} onKeyDown={handleKey} /><Button type="button" variant="ghost" size="icon" aria-label={t.voice}><Mic aria-hidden="true" /></Button><Button type="submit" size="icon" aria-label={t.send} disabled={!draft.trim()}><ArrowUp aria-hidden="true" /></Button></form><p>Enter to send · Shift + Enter for new line</p></div>
+      <TypeBoard key={currentBoardType.key} active={browse} type={currentBoardType} types={boardTypes}
+        records={boardRecords} allRecords={recentProps.recent} accountId={accountId} locale={locale}
+        onType={setBrowseType} onClose={() => setBrowse(false)} onOpen={openDocument} onSaved={onRevisionSaved} />
     </main>
     <DocumentSearch key={accountId ?? 'guest'} dialog={searchRef} accountId={accountId} locale={locale}
       records={recentProps.recent} onOpen={openDocument} onReference={referenceDraft

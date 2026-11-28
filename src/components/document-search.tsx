@@ -2,7 +2,7 @@ import { X } from 'lucide-react'
 import { useEffect, useId, useState, type RefObject } from 'react'
 import { documentTitle, formatYen, translateSearch, type SearchCondition, type SearchQuery } from '../core/document-search'
 import { getDocument, searchDocuments, type DocumentRecord } from '../core/store'
-import { documentSchemas } from '../core/validator'
+import { documentSchemas, type Field } from '../core/validator'
 import { Button } from './ui/button'
 import { ChoiceButtons } from './work-order'
 
@@ -34,9 +34,10 @@ type Locale = keyof typeof copy
 type Labels = (typeof copy)[Locale]
 const textCondition = { field: '', operator: '=' as const, value: '' }
 
-function ConditionEditor({ initial, type, records, labels, onSave, onRemove, onClose }: {
+function ConditionEditor({ initial, type, scope, records, labels, onSave, onRemove, onClose }: {
   initial?: SearchCondition
   type?: string
+  scope?: Field[]
   records: DocumentRecord[]
   labels: Labels
   onSave: (condition: SearchCondition) => void
@@ -45,7 +46,7 @@ function ConditionEditor({ initial, type, records, labels, onSave, onRemove, onC
 }) {
   const [condition, setCondition] = useState(initial ?? textCondition)
   const schemas = type && initial?.field !== '타입' ? documentSchemas.filter(schema => schema.type_name === type) : documentSchemas
-  const fields = schemas.flatMap(schema => schema.fields).filter(field => ['date', 'ref', 'status'].includes(field.type))
+  const fields = (scope ?? schemas.flatMap(schema => schema.fields)).filter(field => ['date', 'ref', 'status'].includes(field.type))
   const field = fields.find(field => field.name === condition.field)
   const choices = condition.field === '타입' ? documentSchemas.map(schema => schema.type_name)
     : field?.type === 'status' ? [...new Set(fields.filter(item => item.name === condition.field).flatMap(item => item.values ?? []))] : []
@@ -61,7 +62,7 @@ function ConditionEditor({ initial, type, records, labels, onSave, onRemove, onC
     <label>{labels.field}
       <select value={condition.field} onChange={event => setCondition({ ...textCondition, field: event.target.value })} required>
         <option value="">{labels.any}</option>
-        <option value="타입">{labels.type}</option>
+        {!scope && <option value="타입">{labels.type}</option>}
         {[...new Set(fields.map(field => field.name))].map(name => <option key={name}>{name}</option>)}
       </select>
     </label>
@@ -82,7 +83,7 @@ function ConditionEditor({ initial, type, records, labels, onSave, onRemove, onC
           {condition.value && !candidates.some(record => `doc:${record.id}` === condition.value)
             && <option value={condition.value}>{condition.value}</option>}
           {candidates.map(record => <option key={record.id} value={`doc:${record.id}`}>
-            {documentTitle(record)} · {record.id}
+            {documentTitle(record)}{!scope && <> · {record.id}</>}
           </option>)}
         </select>
       </label> : <label>{label}<input required type="date" value={condition.value} onChange={event => setValue(event.target.value)} /></label>}
@@ -93,6 +94,40 @@ function ConditionEditor({ initial, type, records, labels, onSave, onRemove, onC
       <Button type="button" variant="ghost" onClick={onClose}>{labels.cancel}</Button>
     </div>
   </form>
+}
+
+export function SearchConditions({ query, editing, locale, records, scope, onEditing, onChange }: {
+  query: SearchQuery; editing?: number; locale: Locale; records: DocumentRecord[];
+  scope?: Field[]; onEditing: (value?: number) => void; onChange: (query: SearchQuery) => void
+}) {
+  const labels = copy[locale]
+  const selectedType = query.conditions.find(condition => condition.field === '타입' && condition.operator === '=')?.value
+  function change(next?: SearchCondition) {
+    if (editing === undefined) return
+    const conditions = [...query.conditions]
+    if (editing === -1 && next) conditions.push(next)
+    else if (editing >= 0) conditions.splice(editing, 1, ...(next ? [next] : []))
+    onChange({ ...query, conditions })
+    onEditing(undefined)
+  }
+  return <>
+    <div className="search-chips">
+      {query.words && <span>{labels.words} · {query.words}</span>}
+      {query.conditions.map(({ field, operator, value }, index) => {
+        const reference = scope && value.startsWith('doc:') && records.find(record => record.id === value.slice(4))
+        return <Button key={index} type="button" variant="outline" aria-expanded={editing === index}
+          onClick={() => onEditing(editing === index ? undefined : index)}>
+          {field === '타입' ? labels.type : field} {operator} {reference ? documentTitle(reference) : value}
+        </Button>
+      })}
+      {(!scope || scope.some(field => ['date', 'ref', 'status'].includes(field.type))) &&
+        <Button type="button" variant="ghost" aria-expanded={editing === -1}
+          onClick={() => onEditing(editing === -1 ? undefined : -1)}>{labels.add}</Button>}
+    </div>
+    {editing !== undefined && <ConditionEditor key={editing} type={selectedType} scope={scope} records={records}
+      initial={query.conditions[editing]} labels={labels} onSave={change}
+      onRemove={editing < 0 ? undefined : () => change()} onClose={() => onEditing(undefined)} />}
+  </>
 }
 
 export function DocumentSearch({ dialog, accountId, locale, records, onOpen, onReference }: {
@@ -126,13 +161,6 @@ export function DocumentSearch({ dialog, accountId, locale, records, onOpen, onR
     setQuery(next)
     setEditing(undefined)
   }
-  const changeCondition = (next?: SearchCondition) => {
-    if (!query || editing === undefined) return
-    const conditions = [...query.conditions]
-    if (next && editing === -1) conditions.push(next)
-    else conditions.splice(editing, 1, ...(next ? [next] : []))
-    run({ ...query, conditions })
-  }
   const openResult = async (id: string, select = onOpen) => {
     try {
       const record = await getDocument(id, accountId)
@@ -144,7 +172,6 @@ export function DocumentSearch({ dialog, accountId, locale, records, onOpen, onR
       setError(true)
     }
   }
-  const selectedType = query?.conditions.find(condition => condition.field === '타입' && condition.operator === '=')?.value
   return <dialog id="document-search" ref={dialog} className="document-search" aria-labelledby={title} onClose={() => {
     setInput('')
     setQuery(undefined)
@@ -169,19 +196,8 @@ export function DocumentSearch({ dialog, accountId, locale, records, onOpen, onR
       </form>
     </search>
     {query && <>
-      <div className="search-chips">
-        {query.words && <span>{labels.words} · {query.words}</span>}
-        {query.conditions.map(({ field, operator, value }, index) =>
-          <Button key={index} type="button" variant="outline" aria-expanded={editing === index}
-            onClick={() => setEditing(editing === index ? undefined : index)}>
-            {field === '타입' ? labels.type : field} {operator} {value}
-          </Button>)}
-        <Button type="button" variant="ghost" aria-expanded={editing === -1}
-          onClick={() => setEditing(editing === -1 ? undefined : -1)}>{labels.add}</Button>
-      </div>
-      {editing !== undefined && <ConditionEditor key={editing} type={selectedType} records={records}
-        initial={query.conditions[editing]} labels={labels} onSave={changeCondition}
-        onRemove={editing < 0 ? undefined : () => changeCondition()} onClose={() => setEditing(undefined)} />}
+      <SearchConditions query={query} editing={editing} locale={locale} records={records}
+        onEditing={setEditing} onChange={run} />
       <div role="status" className="search-summary">
         {error ? labels.error : !result ? labels.loading : <>
           <span>{labels.count} · <strong>{result.documents.length}</strong></span>
