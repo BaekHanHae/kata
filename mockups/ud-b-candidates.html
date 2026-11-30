@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>UD-B 기준 화면 — 내용 칸 후보 확인</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: "Pretendard Variable", Pretendard, "Noto Sans JP", sans-serif; background: #E9E9E6; color: #1F2124; padding: 28px; }
+  .note { max-width: 1080px; margin: 0 auto 14px; font-size: 13px; color: #555; }
+  .app { max-width: 1080px; margin: 0 auto; background: #fff; border: 1px solid #D8D8D4; display: grid; grid-template-columns: 1.25fr 1fr; min-height: 560px; }
+  .left { padding: 28px; border-right: 1px solid #E3E3DF; }
+  .right { padding: 28px; background: #F4F4F2; }
+  h1 { font-size: 20px; font-weight: 700; }
+  .label { font-size: 13px; font-weight: 600; color: #55595F; margin: 22px 0 8px; }
+  .name-input { border: 1px solid #C9C9C4; border-radius: 8px; padding: 11px 14px; font-size: 16px; font-weight: 600; }
+  .row { display: flex; align-items: center; gap: 8px; border: 1px solid #E3E3DF; border-radius: 8px; padding: 10px 12px; margin-top: 8px; background: #fff; }
+  .row .fname { font-weight: 600; font-size: 15px; flex: 1; }
+  .kind { background: #26418F; color: #fff; font-size: 12px; font-weight: 600; border-radius: 999px; padding: 3px 10px; }
+  .kind.alt { background: #fff; color: #26418F; border: 1px solid #26418F; }
+  .req { font-size: 12px; font-weight: 700; color: #C93A2E; }
+  .req.off { color: #8A8D91; font-weight: 500; }
+  .del { color: #8A8D91; font-size: 13px; }
+  .cand { border: 1.5px solid #26418F; background: #F2F5FC; }
+  .cand.rejected { border-color: #D8D8D4; background: #F4F4F2; opacity: 0.65; }
+  .cand .src { display: block; font-size: 12px; color: #55595F; margin-top: 4px; }
+  .btn { font-size: 13px; font-weight: 700; border-radius: 999px; padding: 5px 12px; }
+  .btn.ok { background: #26418F; color: #fff; }
+  .btn.no { background: #fff; color: #55595F; border: 1px solid #C9C9C4; }
+  .btn.done { background: #1E7F4F; color: #fff; }
+  .btn.drop { background: #fff; color: #8A8D91; border: 1px solid #D8D8D4; }
+  .add { margin-top: 12px; border: 1.5px dashed #26418F; color: #26418F; border-radius: 8px; padding: 11px; text-align: center; font-weight: 600; font-size: 14px; }
+  .save { margin-top: 24px; background: #26418F; color: #fff; border-radius: 8px; padding: 12px; text-align: center; font-weight: 600; }
+  .doc { background: #fff; border: 1px solid #E3E3DF; border-radius: 10px; padding: 18px; }
+  .doc h2 { font-size: 17px; font-weight: 700; margin-bottom: 10px; }
+  .f { display: flex; gap: 10px; font-size: 14px; padding: 6px 0; border-bottom: 1px solid #F0F0ED; }
+  .f b { width: 74px; color: #55595F; font-weight: 600; }
+  .f .empty { color: #B7791F; }
+  .check { margin-top: 14px; font-size: 13px; line-height: 1.7; color: #333; }
+  .check b { color: #1E7F4F; }
+  ul.spec { max-width: 1080px; margin: 16px auto 0; font-size: 14px; line-height: 1.7; color: #333; padding-left: 18px; }
+</style>
+</head>
+<body>
+<p class="note">SHEET-UD-B-1 기준 화면 (예시 — UD-1의 금액 20,000원 핵심값에서 온 후보). 타입 정의 화면에 코덱이 문장에서 뽑은 내용 칸 후보가 확인 목록으로 뜬다. 확인한 칸만 칸 목록과 미리보기에 들어가고, 제외한 후보는 들어가지 않는다. 후보가 없으면 이 구역은 "내용 칸 후보 없음 — 직접 추가"로 표시된다.</p>
+<div class="app">
+  <div class="left">
+    <h1>새 타입 만들기</h1>
+    <p class="label">타입 이름</p>
+    <div class="name-input">구매 요청</div>
+    <p class="label">칸 목록</p>
+    <div class="row"><span class="fname">상태</span><span class="kind alt">선택지</span><span class="req">필수</span><span class="del">삭제</span></div>
+    <p class="label">내용 칸 후보 — 코덱 제안 (확인한 것만 추가됩니다)</p>
+    <div class="row cand"><span class="fname">금액<span class="src">출처 문장: "금액 20,000원"</span></span><span class="kind">숫자</span><span class="btn done">확인됨</span></div>
+    <div class="row cand"><span class="fname">품목<span class="src">출처 문장: "품목 …"</span></span><span class="kind alt">짧은 글</span><span class="btn ok">확인</span><span class="btn no">제외</span></div>
+    <div class="row cand rejected"><span class="fname">비고<span class="src">출처 문장: — (문장에 근거 없음)</span></span><span class="kind alt">긴 글</span><span class="btn drop">제외됨</span></div>
+    <div class="add">＋ 칸 추가 (이름 입력 → 값 종류 선택 → 필수 여부)</div>
+    <div class="save">타입 저장</div>
+  </div>
+  <div class="right">
+    <p class="label" style="margin-top:0">미리보기 — 이 타입의 빈 문서 (확인된 후보만 반영)</p>
+    <div class="doc">
+      <h2>구매 요청</h2>
+      <div class="f"><b>상태</b><span class="empty">대기 / 진행 중 / 완료 중 선택</span></div>
+      <div class="f"><b>금액</b><span class="empty">비어 있음</span></div>
+      <div class="f"><b>품목</b><span class="empty">확인 대기 중 — 미리보기에 아직 없음</span></div>
+    </div>
+    <div class="check">
+      <b>✓</b> 확인된 후보(금액)만 미리보기에 들어감<br>
+      <b>✓</b> 제외된 후보(비고)는 타입에 들어가지 않음<br>
+      <b>✓</b> 확인 안 한 후보(품목)는 저장되지 않음
+    </div>
+  </div>
+</div>
+<ul class="spec">
+  <li>후보마다 출처 문장 조각을 함께 보여준다. 출처가 없는 후보는 만들지 않는다.</li>
+  <li>확인·제외는 후보마다 따로 누른다. 전체 일괄 확인 버튼은 두지 않는다.</li>
+  <li>후보가 0건이면 이 구역에 "내용 칸 후보 없음 — 직접 추가해 주세요"를 표시하고, 정의 흐름은 그대로 계속된다.</li>
+  <li>확인된 칸도 TYPE-1과 같은 타입 검사(칸 이름 중복, 선택지인데 선택지 비어 있음)를 거친다.</li>
+</ul>
+</body>
+</html>
