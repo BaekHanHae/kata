@@ -120,18 +120,55 @@ svg{width:20px;height:20px;stroke-width:1.8}
 .app-shell{display:grid;width:100%;min-height:100dvh;grid-template-columns:280px minmax(0,1fr);background:var(--background);transition:grid-template-columns .2s ease}
 .app-shell.sidebar-collapsed{grid-template-columns:0 minmax(0,1fr)}
 .desktop-sidebar{position:sticky;top:0;height:100dvh;overflow:hidden;border-right:1px solid var(--border);background:var(--sidebar)}
-.sidebar-inner{display:flex;width:280px;height:100%;flex-direction:column;padding:22px 16px 16px}.sidebar-brand{padding:4px 10px 26px}
+.sidebar-inner{display:flex;width:280px;height:100%;flex-direction:column;overflow-y:auto;padding:22px 16px 16px}.sidebar-brand{padding:4px 10px 26px}
 .new-document{width:100%;justify-content:flex-start;border-color:var(--foreground);background:transparent}
 .sidebar-inner nav{margin-top:28px}.sidebar-inner ul{display:grid;gap:3px;margin:8px 0 0;padding:0;list-style:none}
 .sidebar-inner nav button,.settings-link{display:flex;width:100%;min-height:42px;align-items:center;gap:12px;border:0;border-radius:7px;background:transparent;padding:8px 10px;text-align:left;cursor:pointer}
 .sidebar-inner nav button:hover,.settings-link:hover{background:var(--accent);color:var(--accent-foreground)}
-.sidebar-inner nav svg,.settings-link svg{width:18px;height:18px}.recent-nav{min-height:0}
+.sidebar-inner nav svg,.settings-link svg{width:18px;height:18px}.recent-nav{min-height:0;overflow-y:auto;overscroll-behavior:contain}
 .recent-nav button{overflow:hidden;color:var(--muted-foreground);font-size:13px;white-space:nowrap;text-overflow:ellipsis}
 .recent-dot{width:7px;height:7px;flex:none;border-radius:50%;background:var(--primary)}.recent-dot.ask{background:var(--ask)}.recent-dot.pass{background:var(--pass)}.recent-dot.vermillion{background:var(--vermillion)}
-.settings-link{margin-top:auto;border-top:1px solid var(--border);border-radius:0;padding-top:16px}
+.sidebar-footer{flex:none;margin-top:auto}
+.settings-link{border-top:1px solid var(--border);border-radius:0;padding-top:16px}
 .guide-link{display:flex;min-height:42px;align-items:center;gap:12px;border:0;border-radius:7px;background:transparent;padding:8px 10px;text-align:left;cursor:pointer}
 .guide-link:hover{background:var(--accent);color:var(--accent-foreground)}
 .guide-link svg{width:16px;height:16px}
+.account-chip-group { margin-block: 8px; }
+.account-chip {
+  display: flex;
+  width: 100%;
+  min-height: 38px;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--card);
+  text-align: left;
+  cursor: pointer;
+}
+.account-chip:hover { border-color: var(--primary); background: var(--accent); }
+.account-chip-avatar {
+  display: grid;
+  flex: 0 0 24px;
+  height: 24px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-size: 12px;
+  font-weight: 600;
+}
+.account-chip-avatar.guest {
+  flex-basis: 26px;
+  height: 26px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--muted-foreground);
+}
+.account-chip-avatar svg { width: 14px; height: 14px; }
+.account-chip-label { min-width: 0; max-width: 170px; overflow: hidden; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+.account-chip-hint { margin: 6px 10px 0; color: var(--ask); font-size: 11px; }
 .chat-main{display:grid;min-width:0;height:100dvh;grid-template-rows:auto minmax(0,1fr) auto;background:var(--background)}
 .chat-main:has(> .cell-sync){grid-template-rows:auto auto minmax(0,1fr) auto}
 .app-header{display:flex;min-height:66px;align-items:center;justify-content:space-between;border-bottom:1px solid var(--border);padding:8px 22px;background:color-mix(in oklab,var(--background) 92%,transparent)}

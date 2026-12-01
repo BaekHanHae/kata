@@ -1,4 +1,5 @@
-import { useEffect, useId, useState, type FormEvent } from 'react'
+import { CircleUserRound } from 'lucide-react'
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { authClient, type AuthSession } from '../lib/auth-client'
 import { Button } from './ui/button'
 
@@ -6,6 +7,7 @@ export const accountLabels = {
   en: {
     title: 'Account', signIn: 'Sign in', signUp: 'Create account', guest: 'Continue as guest',
     guestStatus: 'Guest', email: 'Email', password: 'Password', google: 'Continue with Google',
+    syncHint: 'Sign in to sync across devices.',
     linkGoogle: 'Link Google account', googlePending: 'Google sign-in is unavailable or could not be completed.',
     loading: 'Checking session…', busy: 'Please wait…', signOut: 'Sign out', sessions: 'Signed-in devices',
     current: 'This device', lastUsed: 'Last active', revoke: 'Sign out this device',
@@ -16,6 +18,7 @@ export const accountLabels = {
   ko: {
     title: '계정', signIn: '로그인', signUp: '가입', guest: '게스트로 계속',
     guestStatus: '게스트', email: '이메일', password: '비밀번호', google: 'Google로 계속',
+    syncHint: '로그인하면 기기 간 동기화됩니다',
     linkGoogle: 'Google 계정 연결', googlePending: 'Google 로그인을 사용할 수 없거나 인증을 완료하지 못했습니다.',
     loading: '세션 확인 중…', busy: '잠시 기다려 주세요…', signOut: '로그아웃', sessions: '로그인된 기기',
     current: '이 기기', lastUsed: '최근 사용', revoke: '이 기기 로그아웃',
@@ -26,6 +29,7 @@ export const accountLabels = {
   ja: {
     title: 'アカウント', signIn: 'ログイン', signUp: '新規登録', guest: 'ゲストとして続ける',
     guestStatus: 'ゲスト', email: 'メールアドレス', password: 'パスワード', google: 'Googleで続ける',
+    syncHint: 'ログインすると端末間で同期できます',
     linkGoogle: 'Googleアカウントを連携', googlePending: 'Googleログインを利用できないか、認証を完了できませんでした。',
     loading: 'セッションを確認中…', busy: 'しばらくお待ちください…', signOut: 'ログアウト', sessions: 'ログイン中の端末',
     current: 'この端末', lastUsed: '最終利用', revoke: 'この端末をログアウト',
@@ -37,6 +41,23 @@ export const accountLabels = {
 
 type Labels = (typeof accountLabels)[keyof typeof accountLabels]
 type Mode = 'signIn' | 'signUp'
+
+export function AccountChip({ email, locale, onOpen }: {
+  email?: string; locale: keyof typeof accountLabels; onOpen: () => void
+}) {
+  const t = accountLabels[locale]
+  const hintId = useId()
+  return <div className="account-chip-group">
+    <button type="button" className="account-chip" aria-haspopup="dialog" aria-describedby={email ? undefined : hintId}
+      onClick={onOpen}>
+      <span className={`account-chip-avatar${email ? '' : ' guest'}`} aria-hidden="true">
+        {email ? Array.from(email)[0].toLocaleUpperCase(locale) : <CircleUserRound />}
+      </span>
+      <span className="account-chip-label" title={email}>{email || t.guestStatus}</span>
+    </button>
+    {!email && <p id={hintId} className="account-chip-hint">{t.syncHint}</p>}
+  </div>
+}
 
 function oauthUrls() {
   const callbackURL = new URL('/', location.origin).href
@@ -116,15 +137,24 @@ function deviceName(agent: string | null | undefined, unknown: string) {
   return [browser, system].filter(Boolean).join(' · ') || unknown
 }
 
-export function AccountSettings({ session, locale, onSignedIn }: {
+export function AccountSettings({ session, locale, focusOnOpen, onSignedIn }: {
   session?: AuthSession | null
   locale: keyof typeof accountLabels
+  focusOnOpen: boolean
   onSignedIn: () => void
 }) {
   const t = accountLabels[locale]
+  const heading = useRef<HTMLHeadingElement>(null)
+  const headingId = useId()
+  useEffect(() => {
+    if (focusOnOpen) {
+      heading.current?.focus({ preventScroll: true })
+      heading.current?.scrollIntoView({ block: 'start' })
+    }
+  }, [focusOnOpen])
   return (
-    <section className="account-settings">
-      <h3>{t.title}</h3>
+    <section className="account-settings" aria-labelledby={headingId}>
+      <h3 id={headingId} ref={heading} tabIndex={-1}>{t.title}</h3>
       {session ? <DeviceList key={session.session.id} session={session} locale={locale} />
         : <><p>{t.guestStatus}</p><AuthForm t={t} onSignedIn={onSignedIn} /></>}
     </section>

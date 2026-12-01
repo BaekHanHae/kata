@@ -1,7 +1,7 @@
 import { ArrowUp, BookOpen, Braces, Calculator, ClipboardList, FileCheck, FileText, Link, List, Menu, Mic, Plus, Receipt, Search, Settings, Stamp, X } from 'lucide-react'
 import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { AccountSettings, AuthForm, accountLabels } from './components/account'
+import { AccountChip, AccountSettings, AuthForm, accountLabels } from './components/account'
 import { CellTransfer } from './components/cell-transfer'
 import { DocumentSearch } from './components/document-search'
 import { CellSyncCard, cellLabels } from './components/cell-sync'
@@ -153,8 +153,9 @@ function AccountEntry({ locale, pending, onEnter }: { locale: Locale; pending: b
 
 const typeItems = [['workOrder', ClipboardList], ['estimate', Calculator], ['invoice', Receipt], ['approval', Stamp]] as const
 
-function SidebarContent({ t, recent, onOpen, localNotice, onNew, onDocument, onSettings, onSearch, onNavigate, guideTitle, onGuide, browseLabel, onBrowse }: {
-  t: Copy; onNew: () => void; onDocument: (kind: DocKind) => void; onSettings: () => void; onSearch: () => void; onNavigate?: () => void
+function SidebarContent({ t, recent, onOpen, localNotice, onNew, onDocument, onSettings, onAccount, locale, accountEmail, onSearch, onNavigate, guideTitle, onGuide, browseLabel, onBrowse }: {
+  t: Copy; onNew: () => void; onDocument: (kind: DocKind) => void; onSettings: () => void; onAccount: () => void; onSearch: () => void; onNavigate?: () => void
+  locale: Locale; accountEmail?: string
   recent: DocumentRecord[]; onOpen: (record: DocumentRecord) => void; localNotice: string
   guideTitle: string; onGuide: () => void
   browseLabel: string; onBrowse: () => void
@@ -193,9 +194,12 @@ function SidebarContent({ t, recent, onOpen, localNotice, onNew, onDocument, onS
         })}
       </ul>
     </nav>
-    <p className="local-storage-note">{localNotice}</p>
-    <button className="guide-link" type="button" onClick={() => { onGuide(); onNavigate?.() }}><BookOpen aria-hidden="true" />{guideTitle}</button>
-    <button className="settings-link" type="button" onClick={() => { onSettings(); onNavigate?.() }}><Settings aria-hidden="true" />{t.settings}</button>
+    <div className="sidebar-footer">
+      <p className="local-storage-note">{localNotice}</p>
+      <button className="guide-link" type="button" onClick={() => { onGuide(); onNavigate?.() }}><BookOpen aria-hidden="true" />{guideTitle}</button>
+      <AccountChip email={accountEmail} locale={locale} onOpen={() => { onNavigate?.(); onAccount() }} />
+      <button className="settings-link" type="button" aria-haspopup="dialog" onClick={() => { onNavigate?.(); onSettings() }}><Settings aria-hidden="true" />{t.settings}</button>
+    </div>
   </div>
 }
 
@@ -257,7 +261,7 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
   const accountId = session?.user.id
   const [locale, setLocale] = useState<Locale>(() => (localStorage.getItem('kata-locale') as Locale) || 'en')
   const [theme, setTheme] = useState<Theme>(() => (localStorage.getItem('kata-theme') as Theme) || 'light dark')
-  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsSection, setSettingsSection] = useState<'preferences' | 'account'>()
   const [typePanel, setTypePanel] = useState<TypePanel>({ mode: 'library' })
   const [messages, setMessages] = useState<Message[]>(initialMessages)
   const [draft, setDraft] = useState('')
@@ -294,9 +298,10 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
     }).catch(() => setReadFailed(true))
   }, [accountId])
   const cellSync = useCellSync(accountId, applySyncedDocuments)
-  const openSettings = () => {
+  const openSettings = (section: 'preferences' | 'account') => {
     settingsRef.current?.showModal()
-    setSettingsOpen(true)
+    if (section === 'preferences') settingsRef.current?.querySelector('.settings-sheet')?.scrollTo(0, 0)
+    setSettingsSection(section)
   }
   const openTypes = (panel: TypePanel) => {
     setTypePanel(panel)
@@ -465,6 +470,8 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
     localNotice: readFailed ? workCopy.readError : cellSync.state.exists ? cellLabels[locale].synced : workCopy.local,
     guideTitle: guideLabels[locale].title, onGuide: startGuide,
     browseLabel: boardLabels[locale].browse, onBrowse: () => setBrowse(true),
+    locale, accountEmail: session?.user.email,
+    onSettings: () => openSettings('preferences'), onAccount: () => openSettings('account'),
   }
   const estimates = recent.filter(record => record.type === estimateSchema.type_name)
   const boardTypes: BoardType[] = [
@@ -478,8 +485,8 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
   const boardRecords = recentProps.recent.filter(record => record.type === customDocumentType
     ? customDocumentDetails(record.fields)?.definition.key === currentBoardType.key : record.type === currentBoardType.key)
   return <div className={collapsed ? 'app-shell sidebar-collapsed' : 'app-shell'}>
-    <aside className="desktop-sidebar"><SidebarContent {...recentProps} t={t} onNew={newDocument} onDocument={addDocument} onSettings={openSettings} /></aside>
-    <dialog id="mobile-navigation" className="mobile-nav" ref={navRef} aria-label={t.menu} onClick={(event) => { if (event.target === event.currentTarget) event.currentTarget.close() }}><div><Button variant="ghost" size="icon" aria-label={t.close} className="drawer-close" onClick={() => navRef.current?.close()}><X aria-hidden="true" /></Button><SidebarContent {...recentProps} t={t} onNew={newDocument} onDocument={addDocument} onSettings={openSettings} onNavigate={() => navRef.current?.close()} /></div></dialog>
+    <aside className="desktop-sidebar"><SidebarContent {...recentProps} t={t} onNew={newDocument} onDocument={addDocument} /></aside>
+    <dialog id="mobile-navigation" className="mobile-nav" ref={navRef} aria-label={t.menu} onClick={(event) => { if (event.target === event.currentTarget) event.currentTarget.close() }}><div><Button variant="ghost" size="icon" aria-label={t.close} className="drawer-close" onClick={() => navRef.current?.close()}><X aria-hidden="true" /></Button><SidebarContent {...recentProps} t={t} onNew={newDocument} onDocument={addDocument} onNavigate={() => navRef.current?.close()} /></div></dialog>
     <main className={browse ? 'chat-main is-type-board' : 'chat-main'}>
       <header className="app-header"><div><Button variant="ghost" size="icon" aria-label={t.menu} aria-expanded={!collapsed} className="desktop-menu" onClick={() => setCollapsed((value) => !value)}><Menu aria-hidden="true" /></Button><Button variant="ghost" size="icon" aria-label={t.menu} aria-controls="mobile-navigation" className="mobile-menu" onClick={() => navRef.current?.showModal()}><Menu aria-hidden="true" /></Button><div><p>{t.workspace}</p><span>LOCAL CELL / 9 TYPES</span></div></div><Button variant="ghost" size="icon" aria-label={t.search} aria-haspopup="dialog" onClick={openSearch}><Search aria-hidden="true" /></Button></header>
       {accountId && <CellSyncCard sync={cellSync} locale={locale} actions={cellSync.state.exists
@@ -544,11 +551,11 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
     <DocumentSearch key={accountId ?? 'guest'} dialog={searchRef} accountId={accountId} locale={locale}
       records={recentProps.recent} onOpen={openDocument} onReference={referenceDraft
         ? estimate => updateDraft({ ...referenceDraft, estimate, referenceFailed: false }) : undefined} />
-    <SettingsDialog dialogRef={settingsRef} locale={locale} theme={theme} onLocale={setLocale} onTheme={setTheme} t={t} onClose={() => setSettingsOpen(false)}
+    <SettingsDialog dialogRef={settingsRef} locale={locale} theme={theme} onLocale={setLocale} onTheme={setTheme} t={t} onClose={() => setSettingsSection(undefined)}
       account={<>
         <Button type="button" variant="outline" onClick={() => openTypes({ mode: 'library' })}>{typeCopy.types}</Button>
-        {settingsOpen && <>
-          <AccountSettings session={session} locale={locale} onSignedIn={onSignedIn} />
+        {settingsSection && <>
+          <AccountSettings session={session} locale={locale} focusOnOpen={settingsSection === 'account'} onSignedIn={onSignedIn} />
           {accountId && cellSync.state.exists && <CellTokens accountId={accountId} locale={locale} />}
         </>}
         <CellTransfer accountId={accountId} locale={locale}
