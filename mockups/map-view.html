@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SHEET-MAP-1 기준 화면 — 관계 지도 뷰</title>
+<style>
+  body { font-family: "Pretendard", "Noto Sans JP", sans-serif; background: #F4F4F2; color: #1F2124; margin: 0; padding: 24px; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  .sub { color: #666; font-size: 13px; margin-bottom: 16px; }
+  .frame { background: #fff; border: 1px solid #ddd; border-radius: 12px; max-width: 880px; overflow: hidden; }
+  .topbar { display: flex; gap: 8px; align-items: center; padding: 10px 14px; border-bottom: 1px solid #eee; flex-wrap: wrap; }
+  .viewtab { font-size: 13px; padding: 5px 12px; border-radius: 999px; border: 1px solid #ddd; color: #555; }
+  .viewtab.on { background: #26418F; color: #fff; border-color: #26418F; }
+  .chip { font-size: 12px; padding: 4px 10px; border-radius: 999px; border: 1px solid #ccc; }
+  .chip .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; }
+  .stage { background: #FAFAF8; }
+  .note { max-width: 880px; margin-top: 16px; font-size: 13px; line-height: 1.7; }
+  .note b { color: #26418F; }
+  text { font-size: 11px; fill: #1F2124; }
+  .iso text { fill: #999; }
+</style>
+</head>
+<body>
+<h1>관계 지도 뷰 — 기준 화면 (SHEET-MAP-1)</h1>
+<div class="sub">셀 전체 = 노드(문서) + 간선(관계). 읽기 전용 탐색 뷰. 배치는 결정적 초기 배치, 좌표 저장 안 함.</div>
+
+<div class="frame">
+  <div class="topbar">
+    <span class="viewtab">문서</span>
+    <span class="viewtab">보드</span>
+    <span class="viewtab on">지도</span>
+    <span style="flex:1"></span>
+    <span class="chip"><span class="dot" style="background:#26418F"></span>견적서</span>
+    <span class="chip"><span class="dot" style="background:#1E7F4F"></span>청구서</span>
+    <span class="chip"><span class="dot" style="background:#B7791F"></span>작업지시</span>
+  </div>
+  <svg class="stage" viewBox="0 0 880 430" width="100%" height="430" role="img" aria-label="관계 지도 예시">
+    <defs>
+      <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 0 L 10 5 L 0 10 z" fill="#8a8f98"/>
+      </marker>
+    </defs>
+    <!-- 간선: 참조/링크 관계, 방향 유지 -->
+    <line x1="240" y1="140" x2="430" y2="120" stroke="#8a8f98" stroke-width="1.5" marker-end="url(#arr)"/>
+    <line x1="240" y1="140" x2="420" y2="270" stroke="#8a8f98" stroke-width="1.5" marker-end="url(#arr)"/>
+    <line x1="450" y1="135" x2="640" y2="200" stroke="#8a8f98" stroke-width="1.5" marker-end="url(#arr)"/>
+    <line x1="440" y1="285" x2="640" y2="215" stroke="#8a8f98" stroke-width="1.5" marker-end="url(#arr)"/>
+    <line x1="250" y1="160" x2="250" y2="300" stroke="#8a8f98" stroke-width="1.5" marker-end="url(#arr)"/>
+
+    <!-- 노드: 문서. 색 = 타입 -->
+    <g>
+      <circle cx="230" cy="140" r="17" fill="#26418F"/>
+      <text x="230" y="178" text-anchor="middle">카페 모모 견적</text>
+    </g>
+    <g>
+      <circle cx="450" cy="118" r="17" fill="#1E7F4F"/>
+      <text x="450" y="94" text-anchor="middle">청구 #1 (착수금)</text>
+    </g>
+    <g>
+      <circle cx="438" cy="288" r="17" fill="#1E7F4F"/>
+      <text x="438" y="326" text-anchor="middle">청구 #2 (잔금)</text>
+    </g>
+    <g>
+      <circle cx="660" cy="208" r="17" fill="#B7791F"/>
+      <text x="660" y="246" text-anchor="middle">홈페이지 작업지시</text>
+    </g>
+    <g>
+      <circle cx="250" cy="322" r="17" fill="#B7791F"/>
+      <text x="250" y="360" text-anchor="middle">안드로이드 개발</text>
+    </g>
+
+    <!-- 고립 문서: 관계 0개, 옅게 떨어져 표시 -->
+    <g class="iso">
+      <circle cx="790" cy="70" r="13" fill="#fff" stroke="#bbb" stroke-dasharray="3 3"/>
+      <text x="790" y="102" text-anchor="middle">건강검진 예약</text>
+    </g>
+  </svg>
+</div>
+
+<div class="note">
+  <p><b>1.</b> 뷰 전환(문서·보드·지도)에 「지도」 추가. 대상은 타입이 아니라 셀 전체.</p>
+  <p><b>2.</b> 노드 탭/클릭 → 해당 문서 열기. 드래그 이동·팬/줌 가능, 배치는 저장하지 않음(v1).</p>
+  <p><b>3.</b> 상단 칩 = 타입 필터. 칩을 끄면 그 타입 노드와 간선이 숨는다.</p>
+  <p><b>4.</b> 관계 0개 문서(오른쪽 위, 점선)도 지도에 표시한다 — 안 보이는 게 아니라 상태로 보인다.</p>
+  <p><b>5.</b> 폰(≤860px)에서는 전체 화면 레이어로 열리고, 닫으면 원래 뷰로 복귀한다.</p>
+</div>
+</body>
+</html>
