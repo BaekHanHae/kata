@@ -6,19 +6,23 @@
 
 ## 브리지 계약 (셸이 제공하는 것)
 
-- **iOS 셸**: `@capacitor-community/speech-recognition` 7.0.1이 설치된 상태로 온다. 웹 앱에서는 `@capacitor/core`의 `Capacitor.isNativePlatform()`으로 판별하고, 플러그인은 같은 패키지에서 import 한다.
+셸 양쪽 다 같은 콜백을 쓴다.
+- 결과 콜백: `window.__kataSpeechResult(text)` — 최종 인식 문장 1개
+- 오류 콜백: `window.__kataSpeechError(code)` — code는 `denied` | `unavailable` | `error`
+
+- **iOS 셸**: `window.webkit.messageHandlers.kataSpeech`가 있다.
+  - 호출: `window.webkit.messageHandlers.kataSpeech.postMessage({ language })` — language는 BCP47 (예: `ko-KR`)
+  - 판별: `window.webkit?.messageHandlers?.kataSpeech` 존재 여부
 - **안드로이드 셸**: 웹뷰가 `window.KataAndroidSpeech` 객체를 주입한다.
-  - 호출: `window.KataAndroidSpeech.start(language)` — language는 BCP47 (예: `ko-KR`)
-  - 결과 콜백: `window.__kataSpeechResult(text)` — 최종 인식 문장 1개
-  - 오류 콜백: `window.__kataSpeechError(code)` — code는 `denied` | `unavailable` | `error`
+  - 호출: `window.KataAndroidSpeech.start(language)`
 - **일반 브라우저**: 위 둘 다 없다.
 
 ## 작업 범위 (웹 앱)
 
-1. **의존성 추가** — `@capacitor/core`와 `@capacitor-community/speech-recognition`을 정확한 버전으로 고정해 추가한다. 네이티브 판별과 플러그인 호출은 이 패키지들로만 한다.
+1. **의존성** — 새 패키지를 추가하지 않는다. 브리지 판별과 호출은 위 계약의 전역 객체만으로 한다.
 2. **마이크 버튼 동작** — 입력창 마이크 버튼에 핸들러를 연결한다.
-   - iOS 셸: 권한 확인·요청 → `start({ language, partialResults: false, popup: false })` → 최종 결과를 입력창 값에 넣는다.
-   - 안드로이드 셸: `KataAndroidSpeech.start(language)` → `__kataSpeechResult`로 받은 문장을 입력창 값에 넣는다. 콜백은 컴포넌트 마운트 시 등록하고 언마운트 시 해제한다.
+   - iOS 셸: `kataSpeech.postMessage({ language })` → `__kataSpeechResult`로 받은 문장을 입력창 값에 넣는다.
+   - 안드로이드 셸: `KataAndroidSpeech.start(language)` → 같은 콜백으로 받은 문장을 입력창 값에 넣는다. 콜백은 컴포넌트 마운트 시 등록하고 언마운트 시 해제한다.
    - 일반 브라우저: 버튼을 누르면 "앱에서 음성 입력을 쓸 수 있습니다 / 키보드 받아쓰기를 사용해 주세요" 한 줄 안내를 보여준다 (3개 언어).
 3. **언어** — 현재 UI 언어에서 매핑한다. en → `en-US`, ko → `ko-KR`, ja → `ja-JP`.
 4. **인식 중 표시** — 인식이 진행되는 동안 버튼에 진행 중 상태(색 또는 애니메이션)를 표시하고, 끝나거나 오류면 원래 상태로 돌아온다. 중복 시작은 막는다.
