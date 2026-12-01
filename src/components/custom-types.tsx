@@ -2,6 +2,7 @@ import { useId, useState, type RefObject } from 'react'
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react'
 import { Button } from './ui/button'
 import { customDocumentDetails, customDefinitionType, customFieldKinds, definitionError, type CustomDefinition, type CustomField } from '../core/custom-type'
+import { extractFieldCandidates, type FieldCandidate } from '../core/custom-field-candidates'
 import { documentTitle } from '../core/document-search'
 import { saveCustomDefinition, saveCustomDocument, type DocumentRecord } from '../core/store'
 import { localSeedId } from '../core/sync-documents'
@@ -17,6 +18,11 @@ const copy = {
     pick: 'Choose…', saveDoc: 'Check and save document', missing: 'Fill in this field.', invalid: 'Check the value.',
     nameError: 'Enter a unique type name of 1–40 characters.', fieldError: 'Add fields with unique names of 1–40 characters.',
     choiceError: 'Enter at least one choice and remove duplicates.', failed: 'Could not save. Check the fields and references.',
+    candidates: 'Content field suggestions', candidateHint: 'Confirm each field to add it.',
+    definitionSentence: 'Type definition sentence', documentSentence: 'Example document sentence',
+    suggest: 'Suggest fields', noCandidates: 'No content field suggestions. Add fields manually below.',
+    missingName: 'Enter a type name above.', missingChoices: 'Enter the status choices in the field list.',
+    confirm: 'Confirm', exclude: 'Exclude', confirmed: 'Confirmed', excluded: 'Excluded',
     kinds: ['Short text', 'Long text', 'Number', 'Date', 'Choices', 'Document reference', 'List'],
   },
   ko: {
@@ -28,6 +34,11 @@ const copy = {
     pick: '선택하세요', saveDoc: '검사하고 문서 저장', missing: '이 칸을 채워 주세요.', invalid: '값을 확인해 주세요.',
     nameError: '중복되지 않는 타입 이름을 1~40자로 입력하세요.', fieldError: '중복되지 않는 1~40자 이름으로 칸을 추가하세요.',
     choiceError: '선택지를 한 개 이상 입력하고 중복을 지우세요.', failed: '저장하지 못했습니다. 칸과 참조를 확인하세요.',
+    candidates: '내용 칸 후보', candidateHint: '확인한 칸만 추가됩니다.',
+    definitionSentence: '타입 정의 문장', documentSentence: '문서 예시 문장',
+    suggest: '칸 후보 제안', noCandidates: '내용 칸 후보 없음 — 직접 추가해 주세요.',
+    missingName: '위에 타입 이름을 입력해 주세요.', missingChoices: '칸 목록에 상태 선택지를 입력해 주세요.',
+    confirm: '확인', exclude: '제외', confirmed: '확인됨', excluded: '제외됨',
     kinds: ['짧은 글', '긴 글', '숫자', '날짜', '선택지', '문서 참조', '목록'],
   },
   ja: {
@@ -39,6 +50,11 @@ const copy = {
     pick: '選択してください', saveDoc: '確認して文書を保存', missing: 'この項目を入力してください。', invalid: '値を確認してください。',
     nameError: '重複しない型の名前を1〜40文字で入力してください。', fieldError: '重複しない1〜40文字の名前で項目を追加してください。',
     choiceError: '選択肢を1つ以上入力し、重複を削除してください。', failed: '保存できませんでした。項目と参照を確認してください。',
+    candidates: '内容項目の候補', candidateHint: '確認した項目だけが追加されます。',
+    definitionSentence: '型を定義する文', documentSentence: '文書の例文',
+    suggest: '項目を提案', noCandidates: '内容項目の候補がありません。下から手動で追加してください。',
+    missingName: '上に型の名前を入力してください。', missingChoices: '項目一覧に状態の選択肢を入力してください。',
+    confirm: '確認', exclude: '除外', confirmed: '確認済み', excluded: '除外済み',
     kinds: ['短文', '長文', '数値', '日付', '選択肢', '文書参照', 'リスト'],
   },
 } as const
@@ -67,6 +83,71 @@ function TypePreview({ name, fields, t }: { name: string; fields: Field[]; t: La
   </aside>
 }
 
+type ReviewedCandidate = FieldCandidate & { decision?: 'confirmed' | 'excluded' }
+
+function CandidateReview({ t, name, fields, onConfirm }: {
+  t: Labels; name: string; fields: CustomField[]; onConfirm: (candidate: FieldCandidate) => void
+}) {
+  const id = useId()
+  const [definition, setDefinition] = useState('')
+  const [document, setDocument] = useState('')
+  const [candidates, setCandidates] = useState<ReviewedCandidate[] | null>(null)
+  const [announcement, setAnnouncement] = useState('')
+  const choices = fields.filter(field => field.type === 'status')
+  const missingChoices = choices.some(field => !field.values?.length)
+    || (!choices.length && /상태|\bstatus\b|状態/iu.test(definition))
+
+  function decide(candidate: ReviewedCandidate, decision: NonNullable<ReviewedCandidate['decision']>) {
+    if (candidate.decision) return
+    if (decision === 'confirmed') onConfirm(candidate)
+    setCandidates(current => current?.map(row => row.name === candidate.name ? { ...row, decision } : row) ?? null)
+    setAnnouncement(`${candidate.name} · ${t[decision]}`)
+  }
+
+  return <fieldset className="type-candidates">
+    <legend>{t.candidates}</legend>
+    <label htmlFor={id + '-definition'}>{t.definitionSentence}</label>
+    <textarea id={id + '-definition'} name="definition-sentence" rows={2} value={definition} onChange={event => {
+      setDefinition(event.target.value)
+      setCandidates(null)
+      setAnnouncement('')
+    }} />
+    <label htmlFor={id + '-document'}>{t.documentSentence}</label>
+    <textarea id={id + '-document'} name="document-sentence" rows={2} value={document} onChange={event => {
+      setDocument(event.target.value)
+      setCandidates(null)
+      setAnnouncement('')
+    }} />
+    <Button type="button" variant="outline" onClick={() => {
+      setCandidates(extractFieldCandidates(definition, document))
+      setAnnouncement('')
+    }}>{t.suggest}</Button>
+    <div className="type-candidate-feedback" role="status">
+      {candidates && <>
+        <p>{candidates.length ? t.candidateHint : t.noCandidates}</p>
+        {!name.trim() && <p>{t.missingName}</p>}
+        {missingChoices && <p>{t.missingChoices}</p>}
+      </>}
+      <span className="sr-only">{announcement}</span>
+    </div>
+    {!!candidates?.length && <ul className="type-candidate-list">{candidates.map(candidate => <li key={candidate.name}
+      className="type-candidate" data-decision={candidate.decision}>
+      <div className="type-candidate-name">
+        <strong>{candidate.name}</strong>
+        <small>{candidate.source === 'definition' ? t.definitionSentence : t.documentSentence} <q>{candidate.excerpt}</q></small>
+      </div>
+      <span className="type-candidate-kind">{t.kinds[customFieldKinds.indexOf(candidate.kind)]}</span>
+      {candidate.decision ? <span className="type-candidate-result">{t[candidate.decision]}</span>
+        : <div className="type-candidate-actions">
+          <Button type="button" size="sm" aria-label={`${t.confirm} · ${candidate.name}`}
+            onClick={() => decide(candidate, 'confirmed')}>{t.confirm}</Button>
+          <Button type="button" size="sm" variant="outline" aria-label={`${t.exclude} · ${candidate.name}`}
+            onClick={() => decide(candidate, 'excluded')}>{t.exclude}</Button>
+        </div>}
+    </li>)}</ul>}
+  </fieldset>
+}
+
 function DefinitionForm({ initial, t, accountId, onSaved }: {
   initial?: CustomDefinition; t: Labels; accountId?: string; onSaved: (record: DocumentRecord) => void
 }) {
@@ -82,6 +163,11 @@ function DefinitionForm({ initial, t, accountId, onSaved }: {
   }))
   const update = (id: string, changes: Partial<CustomField>) => setRows(current => current.map(row => row.id === id
     ? { ...row, field: { ...row.field, ...changes } } : row))
+  const addField = (field: CustomField) => {
+    setError('')
+    const id = crypto.randomUUID()
+    setRows(current => [...current, { id, field, options: '' }])
+  }
   function move(index: number, direction: number) {
     setRows(current => {
       const next = [...current]
@@ -131,8 +217,10 @@ function DefinitionForm({ initial, t, accountId, onSaved }: {
           setRows(current => current.map(row => row.id === id ? { ...row, options } : row))
         }} /></label>}
       </li>)}</ol>
-      <Button type="button" className="type-add" variant="outline" onClick={() =>
-        setRows(current => [...current, { id: crypto.randomUUID(), field: { name: '', type: 'word', required: false }, options: '' }])}>
+      <CandidateReview t={t} name={name} fields={fields} onConfirm={candidate =>
+        addField({ name: candidate.name, type: candidate.kind, required: false })} />
+      <Button type="button" className="type-add" variant="outline"
+        onClick={() => addField({ name: '', type: 'word', required: false })}>
         <Plus />{t.add}
       </Button>
       {error && <p role="alert">{error}</p>}
