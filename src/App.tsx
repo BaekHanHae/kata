@@ -57,7 +57,7 @@ const copy = {
     workspace: 'KATA workspace', search: 'Search documents', greeting: 'What would you like to structure?',
     intro: 'Write a short instruction. KATA turns it into typed fields and checks what is missing.',
     promptWork: 'Create work order', promptEstimate: 'Create Café Momo estimate', promptInvoice: 'Create invoice',
-    message: 'Describe a document…', attach: 'Add attachment', voice: 'Voice input', send: 'Send message',
+    message: 'Describe a document…', attach: 'Add attachment', voice: 'Voice input', voiceListening: 'Listening…', send: 'Send message',
     documentView: 'Document view', dataView: 'Data view', calculated: 'Calculated', passed: 'Validation passed',
     missing: 'Required fields are missing', missingHelp: 'Choose each value to complete the document.',
     language: 'Language', theme: 'Theme', english: 'English', korean: '한국어', japanese: '日本語',
@@ -73,7 +73,7 @@ const copy = {
     workspace: 'KATA 작업 공간', search: '문서 검색', greeting: '무엇을 구조화할까요?',
     intro: '짧은 지시를 쓰세요. KATA가 타입이 있는 칸으로 바꾸고 누락을 검사합니다.',
     promptWork: '작업지시 만들기', promptEstimate: '카페 모모 견적서 만들기', promptInvoice: '청구서 만들기',
-    message: '문서를 설명하세요…', attach: '첨부 추가', voice: '음성 입력', send: '메시지 보내기',
+    message: '문서를 설명하세요…', attach: '첨부 추가', voice: '음성 입력', voiceListening: '듣고 있어요…', send: '메시지 보내기',
     documentView: '문서로 보기', dataView: '데이터로 보기', calculated: '계산', passed: '검사 통과',
     missing: '필수 칸이 비어 있습니다', missingHelp: '각 값을 선택하면 문서가 완성됩니다.',
     language: '언어', theme: '테마', english: 'English', korean: '한국어', japanese: '日本語',
@@ -89,7 +89,7 @@ const copy = {
     workspace: 'KATAワークスペース', search: '文書を検索', greeting: '何を構造化しますか？',
     intro: '短い指示を書いてください。KATAが型付きフィールドに変換し、不足を確認します。',
     promptWork: '作業指示を作成', promptEstimate: 'カフェモモの見積書を作成', promptInvoice: '請求書を作成',
-    message: '文書を説明してください…', attach: '添付を追加', voice: '音声入力', send: 'メッセージを送信',
+    message: '文書を説明してください…', attach: '添付を追加', voice: '音声入力', voiceListening: '聞き取り中…', send: 'メッセージを送信',
     documentView: '文書表示', dataView: 'データ表示', calculated: '計算', passed: '検証済み',
     missing: '必須フィールドが不足しています', missingHelp: '各値を選択すると文書が完成します。',
     language: '言語', theme: 'テーマ', english: 'English', korean: '한국어', japanese: '日本語',
@@ -554,13 +554,14 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
           <label className="sr-only" htmlFor="message-input">{t.message}</label>
           <textarea ref={textareaRef} id="message-input" name="message" rows={1} value={draft}
             placeholder={t.message} onChange={(event) => setDraft(event.target.value)} onKeyDown={handleKey} />
-          <Button type="button" variant="ghost" size="icon" className="composer-speech" aria-label={t.voice}
+          <Button type="button" variant="ghost" size="icon"
+            className={speech.listening ? 'composer-speech is-listening' : 'composer-speech'} aria-label={t.voice}
             aria-busy={speech.listening} aria-disabled={speech.listening} onClick={speech.start}>
             <Mic aria-hidden="true" />
           </Button>
           <Button type="submit" size="icon" aria-label={t.send} disabled={!draft.trim()}><ArrowUp aria-hidden="true" /></Button>
         </form>
-        <p className="composer-speech-note" role="status">{speech.notice}</p>
+        <p className="composer-speech-note" role="status">{speech.notice || (speech.listening ? t.voiceListening : '')}</p>
         <p>Enter to send · Shift + Enter for new line</p>
       </div>
       <TypeBoard key={currentBoardType.key} active={browse} type={currentBoardType} types={boardTypes} board={boardView}

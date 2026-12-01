@@ -259,8 +259,27 @@ svg{width:20px;height:20px;stroke-width:1.8}
 .composer textarea{field-sizing:content;width:100%;min-height:42px;max-height:10lh;resize:none;overflow-y:auto;border:0;outline:0;background:transparent;color:var(--foreground);padding:10px 6px;font-size:max(1rem,1em);line-height:1.4}
 .composer textarea::placeholder{color:var(--muted-foreground)}.composer-wrap>p{width:min(100%,860px);margin:5px auto 0;color:var(--muted-foreground);font-family:var(--font-mono);font-size:9px;text-align:right}
 .composer .composer-speech[aria-busy="true"] { background: var(--ask-surface); color: var(--ask); box-shadow: inset 0 0 0 1px currentColor; }
-.composer-wrap > .composer-speech-note { font-family: inherit; font-size: 13px; text-align: start; }
-.composer-wrap > .composer-speech-note:empty { margin-block: 0; }
+.composer-wrap > .composer-speech-note {
+  min-block-size: 1.4em;
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: start;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .composer .composer-speech.is-listening { animation: composer-listening 1.6s ease-in-out infinite; }
+}
+@keyframes composer-listening {
+  0% {
+    transform: scale(1);
+    box-shadow: inset 0 0 0 1px currentColor, 0 0 0 0 color-mix(in oklab, currentColor 55%, transparent);
+  }
+  50% { transform: scale(1.06); }
+  100% {
+    transform: scale(1);
+    box-shadow: inset 0 0 0 1px currentColor, 0 0 0 10px transparent;
+  }
+}
 
 /* Dialogs */
 dialog{color:var(--foreground)}.settings-dialog{width:100%;max-width:none;height:100%;max-height:none;margin:0;border:0;background:transparent;padding:0}
