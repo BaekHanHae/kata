@@ -632,6 +632,102 @@ dialog{color:var(--foreground)}.settings-dialog{width:100%;max-width:none;height
 .board-composer .composer > :first-child { display: block; }
 .board-composer input { flex: 1; min-inline-size: 0; padding: 8px 12px; }
 .browse-types-link { padding: 8px 10px; display: flex; align-items: center; gap: 8px; }
+.document-map {
+  --map-violet: light-dark(#69508a, #c0a5e8);
+  --map-teal: light-dark(#24666b, #83cccc);
+  --map-surface: light-dark(#fafaf8, #17191c);
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  inline-size: min(880px, calc(100% - 32px));
+  block-size: min(650px, calc(100% - 48px));
+  max-inline-size: none;
+  max-block-size: none;
+  padding: 0;
+  overflow: hidden;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--foreground);
+}
+.document-map[open] { display: flex; flex-direction: column; }
+.document-map::backdrop { background: #1f2124a6; }
+.map-header { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-bottom: 1px solid var(--border); }
+.map-header h1 { flex: 1; font-size: 18px; font-weight: 700; }
+.map-close { display: flex; }
+.map-close button, .map-zoom button {
+  display: grid;
+  place-items: center;
+  inline-size: 44px;
+  block-size: 44px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card);
+}
+.map-close button:hover, .map-zoom button:hover, .map-filters button:hover { background: var(--accent); }
+.map-close svg, .map-zoom svg { inline-size: 18px; block-size: 18px; }
+.map-filters {
+  display: flex;
+  gap: 8px;
+  min-block-size: 0;
+  overflow-x: auto;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+}
+.map-filters button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  min-block-size: 36px;
+  padding-inline: 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.map-filters button[aria-pressed=false] { color: var(--muted-foreground); text-decoration: line-through; }
+.map-filters button[aria-pressed=false] span { opacity: .4; }
+.map-filters span { inline-size: 8px; block-size: 8px; border-radius: 50%; background: var(--map-type); }
+.map-stage { position: relative; flex: 1; min-block-size: 0; background: var(--map-surface); }
+.map-stage > svg {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  cursor: grab;
+}
+.map-stage > svg[data-dragging=true], .map-stage > svg[data-dragging=true] [data-map-node] { cursor: grabbing; }
+.map-stage > svg:focus-visible { outline-offset: -3px; }
+.map-edges path { fill: none; stroke: var(--muted-foreground); stroke-width: 1.5px; }
+.map-arrow { fill: var(--muted-foreground); }
+[data-map-node] { cursor: pointer; }
+[data-map-node] circle { fill: var(--map-type); }
+[data-map-node] text {
+  fill: var(--foreground);
+  stroke: var(--map-surface);
+  stroke-width: 3px;
+  paint-order: stroke;
+  font-size: 13px;
+  font-weight: 600;
+}
+[data-map-node][data-isolated=true] circle { fill: var(--map-surface); stroke: var(--map-type); stroke-width: 1.6px; stroke-dasharray: 3 3; }
+[data-map-node][data-isolated=true] text { fill: var(--muted-foreground); }
+[data-map-node]:focus-visible circle, [data-map-node]:hover circle { stroke: var(--ring); stroke-width: 3px; }
+.map-zoom { position: absolute; inset-inline-end: 12px; inset-block-end: 12px; display: flex; gap: 5px; }
+.map-empty { padding: 24px; color: var(--muted-foreground); }
+@media (max-width: 860px) {
+  .document-map { inline-size: 100%; block-size: 100dvh; margin: 0; border: 0; border-radius: 0; }
+  .map-header { display: grid; grid-template-columns: 1fr auto; gap: 6px 10px; padding-block-start: max(8px, env(safe-area-inset-top)); }
+  .map-header .board-segments { grid-row: 2; grid-column: 1 / -1; justify-self: start; }
+  .map-close { grid-row: 1; grid-column: 2; }
+  .map-filters button { min-block-size: 44px; }
+  .map-zoom { inset-block-end: max(12px, env(safe-area-inset-bottom)); }
+  [data-map-node] text { font-size: 18px; }
+}
 @media (min-width: 900px) {
   .board-column-chips { display: none; }
   .board-lanes { display: grid; grid-template-columns: repeat(var(--board-columns), minmax(220px, 1fr)); gap: 12px; padding: 12px; }

@@ -13,7 +13,7 @@ import { Button } from './ui/button'
 
 export const boardLabels = {
   en: {
-    browse: 'Browse by type', type: 'Document type', list: 'List', board: 'Board', group: 'Group by',
+    browse: 'Browse by type', type: 'Document type', list: 'List', board: 'Board', map: 'Map', group: 'Group by',
     none: 'This type has no choice field to group by.', empty: 'No cards', ungrouped: 'Outside the current choices',
     columns: 'Board columns', close: 'Back to workspace', open: 'Open document', switch: 'View',
     command: 'Adjust with voice or text…', send: 'Review change', mic: 'Speak a board command',
@@ -24,7 +24,7 @@ export const boardLabels = {
     invalid: 'The new value is outside this document’s choices.', unchanged: 'The card already has this value.',
   },
   ko: {
-    browse: '타입별 문서', type: '문서 타입', list: '목록', board: '보드', group: '그룹 칸',
+    browse: '타입별 문서', type: '문서 타입', list: '목록', board: '보드', map: '지도', group: '그룹 칸',
     none: '묶을 선택지 칸이 없습니다.', empty: '카드 없음', ungrouped: '현재 선택지 밖의 문서',
     columns: '보드 열', close: '작업 공간으로 돌아가기', open: '문서 열기', switch: '보기',
     command: '음성 또는 입력으로 조정…', send: '변경 확인 열기', mic: '보드 음성 명령',
@@ -35,7 +35,7 @@ export const boardLabels = {
     invalid: '이 문서에서 사용할 수 없는 선택지입니다.', unchanged: '카드에 이미 같은 값이 있습니다.',
   },
   ja: {
-    browse: '型別の文書', type: '文書の型', list: '一覧', board: 'ボード', group: '分類項目',
+    browse: '型別の文書', type: '文書の型', list: '一覧', board: 'ボード', map: 'マップ', group: '分類項目',
     none: '分類に使える選択肢がありません。', empty: 'カードなし', ungrouped: '現在の選択肢にない文書',
     columns: 'ボードの列', close: '作業画面へ戻る', open: '文書を開く', switch: '表示',
     command: '音声または入力で変更…', send: '変更を確認', mic: '音声で操作する',
@@ -54,15 +54,14 @@ const finePointer = '(min-width: 900px) and (pointer: fine)'
 const dragFormat = 'application/x-kata-board-card'
 type Proposal = { value: string; candidates: DocumentRecord[]; selected?: DocumentRecord; unmatched: boolean }
 
-export function TypeBoard({ active, locale, type, types, records, allRecords, accountId, onType, onClose, onOpen, onSaved }: {
-  active: boolean; locale: Locale; type: BoardType; types: BoardType[]; records: DocumentRecord[]; allRecords: DocumentRecord[];
+export function TypeBoard({ active, locale, type, types, records, allRecords, accountId, board, onBoard, onMap, onType, onClose, onOpen, onSaved }: {
+  active: boolean; locale: Locale; type: BoardType; types: BoardType[]; records: DocumentRecord[]; allRecords: DocumentRecord[]; board: boolean;
   accountId?: string; onType: (key: string) => void; onClose: () => void; onOpen: (record: DocumentRecord) => void;
-  onSaved: (record: DocumentRecord) => void
+  onSaved: (record: DocumentRecord) => void; onBoard: (value: boolean) => void; onMap: () => void;
 }) {
   const t = boardLabels[locale]
   const question = workOrderLabels[locale]
   const id = useId()
-  const [board, setBoard] = useState(false)
   const [requestedGroup, setGroup] = useState('')
   const [query, setQuery] = useState(emptyQuery)
   const [editing, setEditing] = useState<number>()
@@ -222,9 +221,10 @@ export function TypeBoard({ active, locale, type, types, records, allRecords, ac
         {types.map(item => <option key={item.key} value={item.key}>{item.name}</option>)}
       </select>
       <div className="board-segments" role="group" aria-label={t.switch}>
-        <button type="button" aria-pressed={!showingBoard} onClick={() => setBoard(false)}>{t.list}</button>
+        <button type="button" aria-pressed={!showingBoard} onClick={() => onBoard(false)}>{t.list}</button>
         <button type="button" aria-pressed={showingBoard} disabled={!group} aria-describedby={!group ? id : undefined}
-          onClick={() => setBoard(true)}>{t.board}</button>
+          onClick={() => onBoard(true)}>{t.board}</button>
+        <button type="button" aria-pressed={false} aria-haspopup="dialog" onClick={onMap}>{t.map}</button>
       </div>
     </header>
     {!group && <p className="board-note" id={id}>{t.none}</p>}

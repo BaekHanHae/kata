@@ -9,6 +9,7 @@ import { CellTokens, DraftInbox } from './components/cell-management'
 import { CustomDocumentCard, TypeDialog, typeLabels, type TypePanel } from './components/custom-types'
 import { RevisionPanel } from './components/revisions'
 import { boardLabels, TypeBoard, type BoardType } from './components/type-board'
+import { DocumentMap } from './components/document-map'
 import { authClient, type AuthSession } from './lib/auth-client'
 import { StoredDocumentCard, WorkOrderQuestions, workOrderLabels } from './components/work-order'
 import { firstExample, guideLabels, guideStateKey, secondExample, WorkOrderGuide, type Guide } from './components/work-order-guide'
@@ -269,6 +270,8 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
   const [collapsed, setCollapsed] = useState(false)
   const [browse, setBrowse] = useState(false)
   const [browseType, setBrowseType] = useState(workOrderSchema.type_name)
+  const [boardView, setBoardView] = useState(false)
+  const [mapOpen, setMapOpen] = useState(false)
   const [recent, setRecent] = useState<DocumentRecord[]>([])
   const [readFailed, setReadFailed] = useState(false)
   const [seedInvalid, setSeedInvalid] = useState(false)
@@ -279,6 +282,7 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
   const settingsRef = useRef<HTMLDialogElement>(null)
   const typeRef = useRef<HTMLDialogElement>(null)
   const navRef = useRef<HTMLDialogElement>(null)
+  const mapRef = useRef<HTMLDialogElement>(null)
   const searchRef = useRef<HTMLDialogElement>(null)
   const endRef = useRef<HTMLDivElement>(null)
   const t = copy[locale]
@@ -544,10 +548,17 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
           <Button type="button" variant="ghost" onClick={() => openTypes({ mode: 'new' })}><Plus aria-hidden="true" />{typeCopy.newType}</Button>
         </fieldset>
         <form className="composer" onSubmit={(event) => { event.preventDefault(); submitText() }}><Button type="button" variant="ghost" size="icon" aria-label={t.attach}><Plus aria-hidden="true" /></Button><label className="sr-only" htmlFor="message-input">{t.message}</label><textarea ref={textareaRef} id="message-input" name="message" rows={1} value={draft} placeholder={t.message} onChange={(event) => setDraft(event.target.value)} onKeyDown={handleKey} /><Button type="button" variant="ghost" size="icon" aria-label={t.voice}><Mic aria-hidden="true" /></Button><Button type="submit" size="icon" aria-label={t.send} disabled={!draft.trim()}><ArrowUp aria-hidden="true" /></Button></form><p>Enter to send · Shift + Enter for new line</p></div>
-      <TypeBoard key={currentBoardType.key} active={browse} type={currentBoardType} types={boardTypes}
+      <TypeBoard key={currentBoardType.key} active={browse} type={currentBoardType} types={boardTypes} board={boardView}
         records={boardRecords} allRecords={recentProps.recent} accountId={accountId} locale={locale}
-        onType={setBrowseType} onClose={() => setBrowse(false)} onOpen={openDocument} onSaved={onRevisionSaved} />
+        onType={key => { setBrowseType(key); setBoardView(false) }}
+        onBoard={setBoardView} onMap={() => { setMapOpen(true); mapRef.current?.showModal() }}
+        onClose={() => setBrowse(false)} onOpen={openDocument} onSaved={onRevisionSaved} />
     </main>
+    <DocumentMap dialog={mapRef} active={mapOpen} onClose={() => setMapOpen(false)}
+      records={recentProps.recent} types={boardTypes} locale={locale}
+      canBoard={currentBoardType.fields.some(field => field.type === 'status' && field.values?.length)}
+      onView={board => { setBoardView(board); mapRef.current?.close() }}
+      onOpen={record => { mapRef.current?.close(); openDocument(record) }} />
     <DocumentSearch key={accountId ?? 'guest'} dialog={searchRef} accountId={accountId} locale={locale}
       records={recentProps.recent} onOpen={openDocument} onReference={referenceDraft
         ? estimate => updateDraft({ ...referenceDraft, estimate, referenceFailed: false }) : undefined} />
