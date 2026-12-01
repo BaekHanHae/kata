@@ -10,6 +10,7 @@ import { CustomDocumentCard, TypeDialog, typeLabels, type TypePanel } from './co
 import { RevisionPanel } from './components/revisions'
 import { boardLabels, TypeBoard, type BoardType } from './components/type-board'
 import { DocumentMap } from './components/document-map'
+import { useComposerSpeech } from './components/composer-speech'
 import { authClient, type AuthSession } from './lib/auth-client'
 import { StoredDocumentCard, WorkOrderQuestions, workOrderLabels } from './components/work-order'
 import { firstExample, guideLabels, guideStateKey, secondExample, WorkOrderGuide, type Guide } from './components/work-order-guide'
@@ -266,6 +267,7 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
   const [typePanel, setTypePanel] = useState<TypePanel>({ mode: 'library' })
   const [messages, setMessages] = useState<Message[]>(initialMessages)
   const [draft, setDraft] = useState('')
+  const speech = useComposerSpeech(locale, setDraft)
   const [draftType, setDraftType] = useState<DraftType>('workOrder')
   const [collapsed, setCollapsed] = useState(false)
   const [browse, setBrowse] = useState(false)
@@ -547,7 +549,20 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
             onClick={() => openTypes({ mode: 'write', entry })}>{entry.definition.name}</Button>)}
           <Button type="button" variant="ghost" onClick={() => openTypes({ mode: 'new' })}><Plus aria-hidden="true" />{typeCopy.newType}</Button>
         </fieldset>
-        <form className="composer" onSubmit={(event) => { event.preventDefault(); submitText() }}><Button type="button" variant="ghost" size="icon" aria-label={t.attach}><Plus aria-hidden="true" /></Button><label className="sr-only" htmlFor="message-input">{t.message}</label><textarea ref={textareaRef} id="message-input" name="message" rows={1} value={draft} placeholder={t.message} onChange={(event) => setDraft(event.target.value)} onKeyDown={handleKey} /><Button type="button" variant="ghost" size="icon" aria-label={t.voice}><Mic aria-hidden="true" /></Button><Button type="submit" size="icon" aria-label={t.send} disabled={!draft.trim()}><ArrowUp aria-hidden="true" /></Button></form><p>Enter to send · Shift + Enter for new line</p></div>
+        <form className="composer" onSubmit={(event) => { event.preventDefault(); submitText() }}>
+          <Button type="button" variant="ghost" size="icon" aria-label={t.attach}><Plus aria-hidden="true" /></Button>
+          <label className="sr-only" htmlFor="message-input">{t.message}</label>
+          <textarea ref={textareaRef} id="message-input" name="message" rows={1} value={draft}
+            placeholder={t.message} onChange={(event) => setDraft(event.target.value)} onKeyDown={handleKey} />
+          <Button type="button" variant="ghost" size="icon" className="composer-speech" aria-label={t.voice}
+            aria-busy={speech.listening} aria-disabled={speech.listening} onClick={speech.start}>
+            <Mic aria-hidden="true" />
+          </Button>
+          <Button type="submit" size="icon" aria-label={t.send} disabled={!draft.trim()}><ArrowUp aria-hidden="true" /></Button>
+        </form>
+        <p className="composer-speech-note" role="status">{speech.notice}</p>
+        <p>Enter to send · Shift + Enter for new line</p>
+      </div>
       <TypeBoard key={currentBoardType.key} active={browse} type={currentBoardType} types={boardTypes} board={boardView}
         records={boardRecords} allRecords={recentProps.recent} accountId={accountId} locale={locale}
         onType={key => { setBrowseType(key); setBoardView(false) }}
