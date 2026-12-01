@@ -1,4 +1,4 @@
-import { X } from 'lucide-react'
+import { Pin, PinOff, X } from 'lucide-react'
 import { useEffect, useId, useState, type RefObject } from 'react'
 import { documentTitle, formatYen, translateSearch, type SearchCondition, type SearchQuery } from '../core/document-search'
 import { getDocument, searchDocuments, type DocumentRecord } from '../core/store'
@@ -8,21 +8,24 @@ import { ChoiceButtons } from './work-order'
 
 const copy = {
   en: {
-    title: 'Search documents', close: 'Close search', query: 'What are you looking for?', find: 'Search',
+    title: 'Command launcher', close: 'Close launcher', query: 'What are you looking for?', find: 'Search',
+    actions: 'Commands', pin: 'Pin', unpin: 'Unpin',
     example: 'For example: overdue invoices', words: 'Words', remove: 'Remove condition',
     field: 'Field', operator: 'Operator', value: 'Value', apply: 'Apply condition', add: 'Add condition',
     any: 'Choose…', type: 'Type', count: 'Documents', total: 'Total', empty: 'No matching documents.',
     error: 'Could not read this cell. Try searching again.', loading: 'Searching…', cancel: 'Cancel', reference: 'Use as source estimate',
   },
   ko: {
-    title: '문서 검색', close: '검색 닫기', query: '어떤 문서를 찾으세요?', find: '검색',
+    title: '실행창', close: '실행창 닫기', query: '어떤 문서를 찾으세요?', find: '검색',
+    actions: '실행', pin: '핀 고정', unpin: '핀 해제',
     example: '예: 기한 지난 청구서', words: '단어', remove: '조건 삭제',
     field: '칸', operator: '연산자', value: '값', apply: '조건 적용', add: '조건 추가',
     any: '선택하세요', type: '타입', count: '건수', total: '합계', empty: '맞는 문서가 없습니다.',
     error: '이 셀을 읽지 못했습니다. 다시 검색해 주세요.', loading: '검색 중…', cancel: '취소', reference: '근거견적으로 사용',
   },
   ja: {
-    title: '文書を検索', close: '検索を閉じる', query: 'どの文書を探しますか？', find: '検索',
+    title: 'コマンドランチャー', close: 'ランチャーを閉じる', query: 'どの文書を探しますか？', find: '検索',
+    actions: 'コマンド', pin: 'ピン留め', unpin: 'ピン留めを外す',
     example: '例：期限超過の請求書', words: 'キーワード', remove: '条件を削除',
     field: '項目', operator: '演算子', value: '値', apply: '条件を適用', add: '条件を追加',
     any: '選択してください', type: '型', count: '件数', total: '合計', empty: '一致する文書がありません。',
@@ -130,11 +133,14 @@ export function SearchConditions({ query, editing, locale, records, scope, onEdi
   </>
 }
 
-export function DocumentSearch({ dialog, accountId, locale, records, onOpen, onReference }: {
+export function DocumentSearch({ dialog, accountId, locale, records, pins, actions, onTogglePin, onOpen, onReference }: {
   dialog: RefObject<HTMLDialogElement | null>
   accountId?: string
   locale: Locale
   records: DocumentRecord[]
+  pins: string[]
+  actions: { label: string; run: () => void }[]
+  onTogglePin: (id: string) => void
   onOpen: (record: DocumentRecord) => void
   onReference?: (record: DocumentRecord) => void
 }) {
@@ -195,6 +201,12 @@ export function DocumentSearch({ dialog, accountId, locale, records, onOpen, onR
         </div>
       </form>
     </search>
+    <div className="launcher-actions" role="group" aria-label={labels.actions}>
+      {actions.map(({ label, run: invoke }) => <Button key={label} type="button" variant="outline" onClick={() => {
+        dialog.current?.close()
+        invoke()
+      }}>{label}</Button>)}
+    </div>
     {query && <>
       <SearchConditions query={query} editing={editing} locale={locale} records={records}
         onEditing={setEditing} onChange={run} />
@@ -206,11 +218,20 @@ export function DocumentSearch({ dialog, accountId, locale, records, onOpen, onR
         </>}
       </div>
       {result && <ul className="search-results">
-        {result.documents.map(record => <li key={record.id}><button type="button" onClick={() => void openResult(record.id)}>
-          <strong>{record.title}</strong><span>{record.type}</span>
-        </button>{onReference && record.type === '견적서' &&
-          <Button type="button" variant="outline" onClick={() => void openResult(record.id, onReference)}>{labels.reference}</Button>}
-        </li>)}
+        {result.documents.map(record => {
+          const pinned = pins.includes(record.id)
+          const action = pinned ? labels.unpin : labels.pin
+          const Icon = pinned ? PinOff : Pin
+          return <li key={record.id}>
+            <button type="button" onClick={() => void openResult(record.id)}>
+              <strong>{record.title}</strong><span>{record.type}</span>
+            </button>
+            <Button type="button" variant="ghost" size="icon" aria-label={`${action} · ${record.title}`} title={action}
+              onClick={() => onTogglePin(record.id)}><Icon aria-hidden="true" /></Button>
+            {onReference && record.type === '견적서' &&
+              <Button type="button" variant="outline" onClick={() => void openResult(record.id, onReference)}>{labels.reference}</Button>}
+          </li>
+        })}
       </ul>}
     </>}
   </dialog>

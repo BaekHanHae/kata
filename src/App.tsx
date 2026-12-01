@@ -1,4 +1,4 @@
-import { ArrowUp, BookOpen, Braces, Calculator, ClipboardList, FileCheck, FileText, Link, List, Menu, Mic, Plus, Receipt, Search, Settings, Stamp, X } from 'lucide-react'
+import { ArrowUp, BookOpen, Braces, Calculator, ClipboardList, FileCheck, FileText, Link, Menu, Mic, Pin, Plus, Receipt, Search, Settings, X } from 'lucide-react'
 import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { AccountChip, AccountSettings, AuthForm, accountLabels } from './components/account'
@@ -9,7 +9,7 @@ import { CellTokens, DraftInbox } from './components/cell-management'
 import { CustomDocumentCard, TypeDialog, typeLabels, type TypePanel } from './components/custom-types'
 import { RevisionPanel } from './components/revisions'
 import { boardLabels, TypeBoard, type BoardType } from './components/type-board'
-import { DocumentMap } from './components/document-map'
+import { DocumentMap, mapLabels } from './components/document-map'
 import { useComposerSpeech } from './components/composer-speech'
 import { authClient, type AuthSession } from './lib/auth-client'
 import { StoredDocumentCard, WorkOrderQuestions, workOrderLabels } from './components/work-order'
@@ -49,12 +49,12 @@ function draftFields({ fields, estimate }: DraftMessage): Candidates {
 
 const copy = {
   en: {
-    menu: 'Menu', close: 'Close menu', newDocument: 'New document', documentTypes: 'Document types', recent: 'Recent',
+    menu: 'Menu', close: 'Close menu', newDocument: 'New document', pinned: 'Pinned', noPins: 'Pin documents from the launcher.',
     workOrder: 'Work order', estimate: 'Estimate', invoice: 'Invoice', approval: 'Approval', settings: 'Settings',
     projectOverview: 'Project overview', seedInvalid: 'Project overview failed validation and was skipped.',
     expired: 'Validity period expired', computedValue: 'Calculated value',
     overdue: 'Overdue', missingReference: 'Reference missing',
-    workspace: 'KATA workspace', search: 'Search documents', greeting: 'What would you like to structure?',
+    workspace: 'KATA workspace', launcher: 'Search and commands', greeting: 'What would you like to structure?',
     intro: 'Write a short instruction. KATA turns it into typed fields and checks what is missing.',
     promptWork: 'Create work order', promptEstimate: 'Create Café Momo estimate', promptInvoice: 'Create invoice',
     message: 'Describe a document…', attach: 'Add attachment', voice: 'Voice input', voiceListening: 'Listening…', send: 'Send message',
@@ -65,12 +65,12 @@ const copy = {
     empty: 'Start with one concise instruction.', unrecognized: 'I can turn this into a document. Choose a type to continue.',
   },
   ko: {
-    menu: '메뉴', close: '메뉴 닫기', newDocument: '새 문서', documentTypes: '문서 타입', recent: '최근 문서',
+    menu: '메뉴', close: '메뉴 닫기', newDocument: '새 문서', pinned: '핀 고정', noPins: '실행창에서 문서를 고정하세요.',
     workOrder: '작업지시', estimate: '견적서', invoice: '청구서', approval: '결재', settings: '설정',
     projectOverview: '프로젝트 개요', seedInvalid: '프로젝트 개요가 검사를 통과하지 못해 저장하지 않았습니다.',
     expired: '유효기한 경과', computedValue: '계산값',
     overdue: '연체', missingReference: '참조 없음',
-    workspace: 'KATA 작업 공간', search: '문서 검색', greeting: '무엇을 구조화할까요?',
+    workspace: 'KATA 작업 공간', launcher: '검색 및 실행', greeting: '무엇을 구조화할까요?',
     intro: '짧은 지시를 쓰세요. KATA가 타입이 있는 칸으로 바꾸고 누락을 검사합니다.',
     promptWork: '작업지시 만들기', promptEstimate: '카페 모모 견적서 만들기', promptInvoice: '청구서 만들기',
     message: '문서를 설명하세요…', attach: '첨부 추가', voice: '음성 입력', voiceListening: '듣고 있어요…', send: '메시지 보내기',
@@ -81,12 +81,12 @@ const copy = {
     empty: '간결한 지시 하나로 시작하세요.', unrecognized: '문서로 바꿀 수 있습니다. 계속할 타입을 고르세요.',
   },
   ja: {
-    menu: 'メニュー', close: 'メニューを閉じる', newDocument: '新規文書', documentTypes: '文書タイプ', recent: '最近の文書',
+    menu: 'メニュー', close: 'メニューを閉じる', newDocument: '新規文書', pinned: 'ピン留め', noPins: 'ランチャーから文書をピン留めできます。',
     workOrder: '作業指示', estimate: '見積書', invoice: '請求書', approval: '承認', settings: '設定',
     projectOverview: 'プロジェクト概要', seedInvalid: 'プロジェクト概要の検証に失敗したため、保存されませんでした。',
     expired: '有効期限切れ', computedValue: '計算値',
     overdue: '支払期限超過', missingReference: '参照なし',
-    workspace: 'KATAワークスペース', search: '文書を検索', greeting: '何を構造化しますか？',
+    workspace: 'KATAワークスペース', launcher: '検索とコマンド', greeting: '何を構造化しますか？',
     intro: '短い指示を書いてください。KATAが型付きフィールドに変換し、不足を確認します。',
     promptWork: '作業指示を作成', promptEstimate: 'カフェモモの見積書を作成', promptInvoice: '請求書を作成',
     message: '文書を説明してください…', attach: '添付を追加', voice: '音声入力', voiceListening: '聞き取り中…', send: 'メッセージを送信',
@@ -153,48 +153,30 @@ function AccountEntry({ locale, pending, onEnter }: { locale: Locale; pending: b
   )
 }
 
-const typeItems = [['workOrder', ClipboardList], ['estimate', Calculator], ['invoice', Receipt], ['approval', Stamp]] as const
+function readDocumentPins(key: string): string[] {
+  try {
+    const pins: unknown = JSON.parse(localStorage.getItem(key) ?? '[]')
+    return Array.isArray(pins) ? pins.filter((id): id is string => typeof id === 'string') : []
+  } catch {
+    return []
+  }
+}
 
-function SidebarContent({ t, recent, onOpen, localNotice, onNew, onDocument, onSettings, onAccount, locale, accountEmail, onSearch, onNavigate, guideTitle, onGuide, browseLabel, onBrowse }: {
-  t: Copy; onNew: () => void; onDocument: (kind: DocKind) => void; onSettings: () => void; onAccount: () => void; onSearch: () => void; onNavigate?: () => void
+function SidebarContent({ t, pinned, onOpen, localNotice, onSettings, onAccount, locale, accountEmail, onNavigate, guideTitle, onGuide }: {
+  t: Copy; onSettings: () => void; onAccount: () => void; onNavigate?: () => void
   locale: Locale; accountEmail?: string
-  recent: DocumentRecord[]; onOpen: (record: DocumentRecord) => void; localNotice: string
+  pinned: DocumentRecord[]; onOpen: (record: DocumentRecord) => void; localNotice: string
   guideTitle: string; onGuide: () => void
-  browseLabel: string; onBrowse: () => void
 }) {
   return <div className="sidebar-inner">
     <div className="sidebar-brand"><Wordmark compact /></div>
-    <Button variant="outline" className="new-document" onClick={() => { onNew(); onNavigate?.() }}><Plus aria-hidden="true" />{t.newDocument}</Button>
-    <nav aria-label={t.documentTypes}>
-      <p className="nav-label">{t.documentTypes}</p>
-      <ul>{typeItems.map(([key, Icon]) => <li key={key}><button type="button" onClick={() => { if (key !== 'approval') onDocument(key); onNavigate?.() }}><Icon aria-hidden="true" /><span>{t[key]}</span></button></li>)}</ul>
-      <button type="button" className="browse-types-link" onClick={() => { onBrowse(); onNavigate?.() }}>
-        <List aria-hidden="true" /><span>{browseLabel}</span>
-      </button>
-    </nav>
-    <nav className="recent-nav" aria-label={t.recent}>
-      <p className="nav-label">{t.recent}</p>
-      <button type="button" className="document-search-link" aria-haspopup="dialog" onClick={() => { onNavigate?.(); onSearch() }}>
-        <Search aria-hidden="true" /><span>{t.search}</span>
-      </button>
-      <ul>
-        {recent.map(record => {
-          const isProject = record.type === projectSchema.type_name
-          const isEstimate = record.type === estimateSchema.type_name
-          const isInvoice = record.type === invoiceSchema.type_name
-          const custom = record.type === customDocumentType ? customDocumentDetails(record.fields) : undefined
-          const title = documentTitle(record)
-          return (
-            <li key={record.id}>
-              <button type="button" onClick={() => { onOpen(record); onNavigate?.() }}>
-                <span className="recent-dot pass" />
-                <span className="recent-title">{title}</span>
-                <span className="recent-type">{custom?.definition.name ?? (isProject ? t.projectOverview : isEstimate ? t.estimate : isInvoice ? t.invoice : t.workOrder)}</span>
-              </button>
-            </li>
-          )
-        })}
-      </ul>
+    <nav className="pinned-nav" aria-label={t.pinned}>
+      <p className="nav-label">{t.pinned}</p>
+      {pinned.length ? <ul>{pinned.map(record => <li key={record.id}>
+        <button type="button" onClick={() => { onNavigate?.(); onOpen(record) }}>
+          <Pin aria-hidden="true" /><span className="pinned-title">{documentTitle(record) || record.id}</span>
+        </button>
+      </li>)}</ul> : <p className="pinned-empty">{t.noPins}</p>}
     </nav>
     <div className="sidebar-footer">
       <p className="local-storage-note">{localNotice}</p>
@@ -261,6 +243,8 @@ function SettingsDialog({ dialogRef, locale, theme, onLocale, onTheme, t, accoun
 
 function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSignedIn: () => void }) {
   const accountId = session?.user.id
+  const pinsKey = accountId ? `kata-document-pins:account:${accountId}` : 'kata-document-pins:guest'
+  const [pins, setPins] = useState(() => readDocumentPins(pinsKey))
   const [locale, setLocale] = useState<Locale>(() => (localStorage.getItem('kata-locale') as Locale) || 'en')
   const [theme, setTheme] = useState<Theme>(() => (localStorage.getItem('kata-theme') as Theme) || 'light dark')
   const [settingsSection, setSettingsSection] = useState<'preferences' | 'account'>()
@@ -368,11 +352,6 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
       return current.sawData ? { step: 3 } : current
     })
   }
-  const addDocument = (document: DocKind) => {
-    setBrowse(false)
-    const id = ++sequence.current
-    setMessages(items => [...items, { id, kind: 'document', document }])
-  }
   const openDocument = (record: DocumentRecord) => {
     setBrowse(false)
     const id = ++sequence.current
@@ -464,18 +443,38 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
   useEffect(() => {
     if (guide?.step === 4) localStorage.setItem(guideStateKey, 'completed')
   }, [guide?.step])
-  const openSearch = () => {
-    searchRef.current?.showModal()
-    searchRef.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus()
+  const openSearch = useCallback(() => {
+    const dialog = searchRef.current
+    if (!dialog) return
+    if (!dialog.open) dialog.showModal()
+    dialog.querySelector<HTMLInputElement>('input[type="search"]')?.focus()
+  }, [])
+  useEffect(() => {
+    const openWithShortcut = (event: globalThis.KeyboardEvent) => {
+      if (event.isComposing || event.defaultPrevented || event.altKey || event.shiftKey ||
+        !(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'k') return
+      if (Array.from(document.querySelectorAll('dialog[open]')).some(dialog => dialog !== searchRef.current)) return
+      event.preventDefault()
+      openSearch()
+    }
+    window.addEventListener('keydown', openWithShortcut)
+    return () => window.removeEventListener('keydown', openWithShortcut)
+  }, [openSearch])
+  const togglePin = (id: string) => {
+    const next = pins.includes(id) ? pins.filter(pin => pin !== id) : [...pins, id]
+    localStorage.setItem(pinsKey, JSON.stringify(next))
+    setPins(next)
   }
+  const openMap = () => { setMapOpen(true); mapRef.current?.showModal() }
   const referenceDraft = [...messages].reverse().find((message): message is DraftMessage =>
     message.kind === 'draft' && message.draftType === 'invoice'
     && validate(invoiceSchema.fields, draftFields(message))[0]?.field.name === '근거견적')
-  const recentProps = {
-    recent: recent.filter(record => record.type !== customDefinitionType), onOpen: openDocument, onSearch: openSearch,
+  const visibleRecords = recent.filter(record => record.type !== customDefinitionType)
+  const pinned = new Map(visibleRecords.map(record => [record.id, record]))
+  const sidebarProps = {
+    pinned: pins.flatMap(id => pinned.get(id) ?? []), onOpen: openDocument,
     localNotice: readFailed ? workCopy.readError : cellSync.state.exists ? cellLabels[locale].synced : workCopy.local,
     guideTitle: guideLabels[locale].title, onGuide: startGuide,
-    browseLabel: boardLabels[locale].browse, onBrowse: () => setBrowse(true),
     locale, accountEmail: session?.user.email,
     onSettings: () => openSettings('preferences'), onAccount: () => openSettings('account'),
   }
@@ -488,13 +487,19 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
     ...customTypes.map(({ definition }) => ({ key: definition.key, name: definition.name, fields: definition.fields })),
   ]
   const currentBoardType = boardTypes.find(item => item.key === browseType) ?? boardTypes[0]
-  const boardRecords = recentProps.recent.filter(record => record.type === customDocumentType
+  const canBoard = currentBoardType.fields.some(field => field.type === 'status' && field.values?.length)
+  const boardRecords = visibleRecords.filter(record => record.type === customDocumentType
     ? customDocumentDetails(record.fields)?.definition.key === currentBoardType.key : record.type === currentBoardType.key)
   return <div className={collapsed ? 'app-shell sidebar-collapsed' : 'app-shell'}>
-    <aside className="desktop-sidebar"><SidebarContent {...recentProps} t={t} onNew={newDocument} onDocument={addDocument} /></aside>
-    <dialog id="mobile-navigation" className="mobile-nav" ref={navRef} aria-label={t.menu} onClick={(event) => { if (event.target === event.currentTarget) event.currentTarget.close() }}><div><Button variant="ghost" size="icon" aria-label={t.close} className="drawer-close" onClick={() => navRef.current?.close()}><X aria-hidden="true" /></Button><SidebarContent {...recentProps} t={t} onNew={newDocument} onDocument={addDocument} onNavigate={() => navRef.current?.close()} /></div></dialog>
+    <aside className="desktop-sidebar"><SidebarContent {...sidebarProps} t={t} /></aside>
+    <dialog id="mobile-navigation" className="mobile-nav" ref={navRef} aria-label={t.menu} onClick={(event) => { if (event.target === event.currentTarget) event.currentTarget.close() }}><div><Button variant="ghost" size="icon" aria-label={t.close} className="drawer-close" onClick={() => navRef.current?.close()}><X aria-hidden="true" /></Button><SidebarContent {...sidebarProps} t={t} onNavigate={() => navRef.current?.close()} /></div></dialog>
     <main className={browse ? 'chat-main is-type-board' : 'chat-main'}>
-      <header className="app-header"><div><Button variant="ghost" size="icon" aria-label={t.menu} aria-expanded={!collapsed} className="desktop-menu" onClick={() => setCollapsed((value) => !value)}><Menu aria-hidden="true" /></Button><Button variant="ghost" size="icon" aria-label={t.menu} aria-controls="mobile-navigation" className="mobile-menu" onClick={() => navRef.current?.showModal()}><Menu aria-hidden="true" /></Button><div><p>{t.workspace}</p><span>LOCAL CELL / 9 TYPES</span></div></div><Button variant="ghost" size="icon" aria-label={t.search} aria-haspopup="dialog" onClick={openSearch}><Search aria-hidden="true" /></Button></header>
+      <header className="app-header"><div><Button variant="ghost" size="icon" aria-label={t.menu} aria-expanded={!collapsed} className="desktop-menu" onClick={() => setCollapsed((value) => !value)}><Menu aria-hidden="true" /></Button><Button variant="ghost" size="icon" aria-label={t.menu} aria-controls="mobile-navigation" className="mobile-menu" onClick={() => navRef.current?.showModal()}><Menu aria-hidden="true" /></Button><div><p>{t.workspace}</p></div></div>
+        <Button type="button" variant="outline" aria-label={t.launcher} aria-haspopup="dialog"
+          aria-controls="document-search" aria-keyshortcuts="Meta+K Control+K" onClick={openSearch}>
+          <Search aria-hidden="true" /><span>{t.launcher}</span>
+        </Button>
+      </header>
       {accountId && <CellSyncCard sync={cellSync} locale={locale} actions={cellSync.state.exists
         ? <DraftInbox accountId={accountId} locale={locale} onConfirm={cellSync.sync} /> : undefined} />}
       <div className="conversation"><section className="conversation-intro"><p className="eyebrow">CONCISE · FAST · ACCURATE</p><h1>{t.greeting}</h1><div className="prompt-row"><button onClick={() => submitText(t.promptWork, 'workOrder', 'workOrder')} type="button"><ClipboardList aria-hidden="true" />{t.promptWork}</button><button onClick={() => submitText(t.promptEstimate, 'workOrder', 'estimate')} type="button"><Calculator aria-hidden="true" />{t.promptEstimate}</button><button onClick={() => submitText(t.promptInvoice, 'workOrder', 'invoice')} type="button"><Receipt aria-hidden="true" />{t.promptInvoice}</button></div></section>
@@ -513,7 +518,7 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
             }
             if (record.id === localSeedId) return <StoredDocumentCard key={message.id} {...cardProps} />
             return <RevisionPanel key={message.id} record={record} accountId={accountId}
-              synced={!!cellSync.state.exists} locale={locale} records={recentProps.recent} onSaved={onRevisionSaved}>
+              synced={!!cellSync.state.exists} locale={locale} records={visibleRecords} onSaved={onRevisionSaved}>
               {onEdit => record.type === customDocumentType ? <CustomDocumentCard record={record} onEdit={onEdit} />
                 : <StoredDocumentCard {...cardProps} onEdit={onEdit} />}
             </RevisionPanel>
@@ -538,7 +543,7 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
       </div>
       <div className="composer-wrap">
         <fieldset className="composer-types">
-          <legend className="sr-only">{t.documentTypes}</legend>
+          <legend className="sr-only">{typeCopy.types}</legend>
           {(['workOrder', 'estimate', 'invoice'] as const).map(kind => (
             <label key={kind} className="type-chip">
               <input type="radio" name="draft-type" value={kind} checked={draftType === kind} onChange={() => setDraftType(kind)} />
@@ -565,18 +570,26 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
         <p>Enter to send · Shift + Enter for new line</p>
       </div>
       <TypeBoard key={currentBoardType.key} active={browse} type={currentBoardType} types={boardTypes} board={boardView}
-        records={boardRecords} allRecords={recentProps.recent} accountId={accountId} locale={locale}
+        records={boardRecords} allRecords={visibleRecords} accountId={accountId} locale={locale}
         onType={key => { setBrowseType(key); setBoardView(false) }}
-        onBoard={setBoardView} onMap={() => { setMapOpen(true); mapRef.current?.showModal() }}
+        onBoard={setBoardView} onMap={openMap}
         onClose={() => setBrowse(false)} onOpen={openDocument} onSaved={onRevisionSaved} />
     </main>
     <DocumentMap dialog={mapRef} active={mapOpen} onClose={() => setMapOpen(false)}
-      records={recentProps.recent} types={boardTypes} locale={locale}
-      canBoard={currentBoardType.fields.some(field => field.type === 'status' && field.values?.length)}
-      onView={board => { setBoardView(board); mapRef.current?.close() }}
+      records={visibleRecords} types={boardTypes} locale={locale} canBoard={canBoard}
+      onView={board => { setBrowse(true); setBoardView(board); mapRef.current?.close() }}
       onOpen={record => { mapRef.current?.close(); openDocument(record) }} />
     <DocumentSearch key={accountId ?? 'guest'} dialog={searchRef} accountId={accountId} locale={locale}
-      records={recentProps.recent} onOpen={openDocument} onReference={referenceDraft
+      records={visibleRecords} pins={pins} onTogglePin={togglePin} onOpen={openDocument}
+      actions={[
+        { label: t.newDocument, run: newDocument },
+        { label: boardLabels[locale].board, run: () => {
+          if (!canBoard) setBrowseType(workOrderSchema.type_name)
+          setBoardView(true)
+          setBrowse(true)
+        } },
+        { label: mapLabels[locale].title, run: openMap },
+      ]} onReference={referenceDraft
         ? estimate => updateDraft({ ...referenceDraft, estimate, referenceFailed: false }) : undefined} />
     <SettingsDialog dialogRef={settingsRef} locale={locale} theme={theme} onLocale={setLocale} onTheme={setTheme} t={t} onClose={() => setSettingsSection(undefined)}
       account={<>
