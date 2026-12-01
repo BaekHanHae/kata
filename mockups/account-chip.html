@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>SHEET-VIEW-2 기준 화면 — 계정 칩</title>
+<style>
+  body { font-family: sans-serif; background:#f4f4f2; color:#1f2124; margin:24px; }
+  h1 { font-size:18px; } h2 { font-size:14px; margin-top:28px; }
+  .row { display:flex; gap:32px; align-items:flex-start; }
+  .sidebar { width:264px; background:#fff; border:1px solid #ddd; border-radius:8px; padding:12px; }
+  .sidebar .brand { font-weight:700; letter-spacing:2px; margin-bottom:12px; }
+  .sidebar .item { padding:6px 8px; color:#555; font-size:13px; }
+  .spacer { height:120px; }
+  .chip { display:flex; align-items:center; gap:8px; border:1px solid #ccc; border-radius:999px; padding:6px 10px; cursor:pointer; background:#fafafa; }
+  .avatar { width:24px; height:24px; border-radius:50%; background:#26418f; color:#fff; display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:600; }
+  .avatar.guest { background:#fff; color:#888; border:1px solid #ccc; font-size:14px; }
+  .chip .label { font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:170px; }
+  .note { font-size:11px; color:#b7791f; margin-top:6px; }
+  .settings { font-size:13px; color:#555; padding:6px 8px; }
+  .annot { font-size:12px; color:#333; max-width:300px; line-height:1.7; }
+  .annot li { margin-bottom:6px; }
+</style>
+</head>
+<body>
+<h1>SHEET-VIEW-2 기준 화면 — 사이드바 하단 계정 칩</h1>
+
+<h2>상태 A — 게스트</h2>
+<div class="row">
+  <div class="sidebar">
+    <div class="brand">KATA</div>
+    <div class="item">+ New document</div>
+    <div class="item">Recent …</div>
+    <div class="spacer"></div>
+    <div class="chip"><div class="avatar guest">👤</div><div class="label">Guest</div></div>
+    <div class="note">로그인하면 기기 간 동기화됩니다</div>
+    <div class="settings">⚙ Settings</div>
+  </div>
+  <ul class="annot">
+    <li>칩은 사이드바 맨 아래, Settings 바로 위에 상시 표시 (264px 사이드바 기준)</li>
+    <li>게스트: 빈 아바타 아이콘 + 「Guest」</li>
+    <li>안내 문구는 Ask 색상(#B7791F) 11px 한 줄</li>
+    <li>칩 클릭 → Settings의 Account 섹션 열기</li>
+  </ul>
+</div>
+
+<h2>상태 B — 로그인</h2>
+<div class="row">
+  <div class="sidebar">
+    <div class="brand">KATA</div>
+    <div class="item">+ New document</div>
+    <div class="item">Recent …</div>
+    <div class="spacer"></div>
+    <div class="chip"><div class="avatar">M</div><div class="label">mabbac99@gmail.com</div></div>
+    <div class="settings">⚙ Settings</div>
+  </div>
+  <ul class="annot">
+    <li>로그인: 이니셜 아바타(Indigo #26418F 배경) + 이메일, 길면 말줄임</li>
+    <li>안내 문구는 표시하지 않음</li>
+    <li>칩 클릭 → Account 섹션 (로그아웃 버튼 포함)</li>
+    <li>모바일(≤860px)에서는 모바일 내비게이션 안에 동일 칩 표시</li>
+  </ul>
+</div>
+</body>
+</html>
