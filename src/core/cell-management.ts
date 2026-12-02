@@ -1,4 +1,4 @@
-export async function manageCell<T>(accountId: string, resource: 'tokens' | 'drafts',
+export async function manageCell<T>(accountId: string, resource: 'tokens' | 'drafts' | 'plugins' | `plugins?${string}`,
   method: 'GET' | 'POST' | 'DELETE' = 'GET', body?: object): Promise<T> {
   const response = await fetch('/api/cell/' + resource, {
     method, cache: 'no-store',

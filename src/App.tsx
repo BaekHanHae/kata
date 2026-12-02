@@ -4,6 +4,7 @@ import { ArrowUp, BookOpen, Braces, Calculator, ClipboardList, FileCheck, FileTe
 import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { AccountChip, AccountSettings, AuthForm, accountLabels } from './components/account'
+import { PluginStore } from './components/plugin-store'
 import { CellTransfer } from './components/cell-transfer'
 import { DocumentSearch } from './components/document-search'
 import { CellSyncCard, cellLabels } from './components/cell-sync'
@@ -638,7 +639,10 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
         <Button type="button" variant="outline" onClick={() => openTypes({ mode: 'library' })}>{typeCopy.types}</Button>
         {settingsSection && <>
           <AccountSettings session={session} locale={locale} focusOnOpen={settingsSection === 'account'} onSignedIn={onSignedIn} />
-          {accountId && cellSync.state.exists && <CellTokens accountId={accountId} locale={locale} />}
+          {accountId && cellSync.state.exists && <>
+            <CellTokens accountId={accountId} locale={locale} />
+            <PluginStore key={accountId} accountId={accountId} locale={locale} />
+          </>}
         </>}
         <CellTransfer accountId={accountId} locale={locale} onRestore={cellSync.restoreArchive}
           onPrepare={async () => !accountId || (!navigator.onLine && cellSync.state.exists === false)

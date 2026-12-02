@@ -1,3 +1,5 @@
+import { activatePlugin, deactivatePlugin, issuePluginCredential, listPluginAttempts, listPlugins, readPluginScope, registerPlugin } from '../server/cell-plugins'
+import { pluginCatalog, reviewChecks, validateManifest } from '../src/core/plugin-store'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
@@ -282,7 +284,7 @@ test('R6 D1 transaction interruption rolls back promotion, and identical backup 
   assert.ok(confirmedTrade('청구서', result.document.fields, result.document.review))
 })
 
-test('MCP proposal contract keeps an upload pending and reports failed attempts over the in-memory SDK transport', async () => {
+test('MCP agent proposals stay pending and cannot use the registered plugin tools', async () => {
   const { Client } = await import('@modelcontextprotocol/sdk/client/index.js')
   const { Server } = await import('@modelcontextprotocol/sdk/server/index.js')
   const { InMemoryTransport } = await import('@modelcontextprotocol/sdk/inMemory.js')
@@ -296,17 +298,17 @@ test('MCP proposal contract keeps an upload pending and reports failed attempts 
   await client.connect(local)
   try {
     const tool = (name: string, args: Record<string, unknown>) => client.callTool({ name, arguments: args })
-    assert.ok((await client.listTools()).tools.some(item => item.name === 'record_import_failure'))
+    assert.ok(!(await client.listTools()).tools.some(item => item.name === 'record_import_failure'))
     const fail = { id: crypto.randomUUID(), file: 'fixture.xlsx', hash, stage: 'extract', reason: 'missing input',
       converter: 'fixture', version: '1' }
-    assert.equal((await tool('record_import_failure', fail)).structuredContent?.id, fail.id)
+    await assert.rejects(tool('record_import_failure', fail))
     const invalid = await tool('estimate_propose', { fields: quote, input: 'plugin' }).catch(() => undefined)
     assert.ok(!invalid || invalid.isError)
     const proposalId = crypto.randomUUID()
     assert.equal((await tool('estimate_propose', { fields: quote, proposalId })).structuredContent?.draftId, proposalId)
     assert.equal((await tool('estimate_read', { id: proposalId })).structuredContent?.document, null)
     assert.equal((await listDrafts(cell)).length, 1)
-    assert.equal((await listImportFailures(cell)).length, 1)
+    assert.equal((await listImportFailures(cell)).length, 0)
   } finally { await client.close(); await server.close() }
 })
 
@@ -343,4 +345,104 @@ test('Version-1 backup is restored as unknown and cannot supply a new confirmed 
   assert.equal((await findDocument(cell, 'legacy-quote'))?.review, undefined)
   assert.equal((await readTypedDocuments(cell, '견적서', 'legacy-quote')).document, null)
   assert.equal((await pushDocuments(cell, [await reviewed('청구서', invoice('legacy-quote'))]))[0].reason, 'estimate-unconfirmed')
+})
+
+test('Plugin manifests reject ranges, underdeclared connections, missing fields, duplicates and limits', () => {
+  const { manifest } = pluginCatalog[0]
+  assert.deepEqual(validateManifest(manifest), { manifest })
+  for (const version of ['latest', '^0.3.2', '>=0.3.2', '0.3.x']) {
+    assert.deepEqual(validateManifest({ ...manifest, version }), { issue: 'release' })
+  }
+  assert.deepEqual(validateManifest({ ...manifest, name: 'x'.repeat(81) }), { issue: 'release' })
+  assert.deepEqual(validateManifest({ ...manifest, name: '한'.repeat(6000) }), { issue: 'manifest-size' })
+  assert.deepEqual(validateManifest({ ...manifest, targetTypes: undefined }), { issue: 'types' })
+  assert.deepEqual(validateManifest({ ...manifest, inputFormats: [...manifest.inputFormats, ...manifest.inputFormats] }), { issue: 'formats' })
+  assert.deepEqual(validateManifest(manifest, [{ kind: 'local-llm', id: 'ollama' }]), { issue: 'undeclared-connection' })
+  const { requiredConnections: _missing, ...incomplete } = manifest
+  assert.deepEqual(validateManifest(incomplete), { issue: 'manifest-fields' })
+})
+
+test('Registered plugin scopes proposal and failure, keeps linked history and stops stale writes after deactivation', async () => {
+  const { Client } = await import('@modelcontextprotocol/sdk/client/index.js')
+  const { Server } = await import('@modelcontextprotocol/sdk/server/index.js')
+  const { InMemoryTransport } = await import('@modelcontextprotocol/sdk/inMemory.js')
+  const { addTools } = await import('../server/cell-mcp')
+  const { cell } = await isolatedCell()
+  const { cell: anotherCell } = await isolatedCell()
+  const { manifest, releaseHash } = pluginCatalog[0]
+  await assert.rejects(registerPlugin(cell, actor, { ...manifest, requiredContract: { ...manifest.requiredContract, version: 2 } }, releaseHash))
+  await assert.rejects(registerPlugin(cell, actor, manifest, 'e'.repeat(64)))
+  const registration = await registerPlugin(cell, actor, manifest, releaseHash)
+  assert.equal(registration.active, false)
+  assert.equal(registration.cellId, cell.id)
+  assert.equal(registration.registeredBy, actor)
+  assert.equal((await registerPlugin(cell, actor, manifest, releaseHash)).id, registration.id)
+  assert.equal((await listPlugins(cell)).registrations.length, 1)
+  assert.equal((await listPlugins(anotherCell)).registrations.length, 0)
+  await assert.rejects(issuePluginCredential(cell, actor, registration.id), /inactive/)
+  await assert.rejects(activatePlugin(cell, actor, registration.id, reviewChecks.slice(0, 3)), /incomplete/)
+  assert.equal((await activatePlugin(cell, actor, registration.id, [...reviewChecks])).active, true)
+  const revoked = await issuePluginCredential(cell, actor, registration.id)
+  const credential = await issuePluginCredential(cell, actor, registration.id)
+  assert.equal(await readPluginScope(cell, registration.id, revoked), undefined)
+  assert.equal(await readPluginScope(anotherCell, registration.id, credential), undefined)
+  const scope = await readPluginScope(cell, registration.id, credential)
+  assert.ok(scope)
+  const server = new Server({ name: 'store-fixture', version: '1' }, { capabilities: { tools: {} } })
+  addTools(server, cell, { tokenId: scope.tokenId, name: manifest.name }, scope)
+  const client = new Client({ name: 'store-test', version: '1' })
+  const [local, remote] = InMemoryTransport.createLinkedPair()
+  await server.connect(remote)
+  await client.connect(local)
+  try {
+    const tool = (name: string, args: Record<string, unknown>) => client.callTool({ name, arguments: args })
+    assert.deepEqual((await client.listTools()).tools.map(item => item.name).sort(), ['estimate_propose', 'record_import_failure'])
+    const first = { id: crypto.randomUUID(), file: 'fixture.xlsx', hash, stage: 'extract', reason: 'Sheet!C6 blank',
+      converter: manifest.id, version: manifest.version }
+    await assert.rejects(tool('estimate_read', {}))
+    await assert.rejects(tool('invoice_propose', {}))
+    await assert.rejects(tool('estimate_propose', { input: 'agent', fields: quote }))
+    await assert.rejects(tool('record_import_failure', { ...first, version: '0.3.1' }))
+    assert.equal((await tool('record_import_failure', first)).structuredContent?.id, first.id)
+    const proposalId = crypto.randomUUID()
+    const version = 'e'.repeat(64)
+    const values = tradeValues('견적서', quote)
+    const locations = Object.fromEntries(Object.keys(values).map(key => [key, { sheet: 'Sheet', cells: 'A1' }]))
+    const evidence = Object.fromEntries(Object.entries(values).map(([key, value]) =>
+      [key, [claim('xlsx-' + key, value, { original: first.file, version })]]))
+    const args = { input: 'plugin', proposalId, fields: quote, candidate: {
+      evidence, conversion: { converter: first.converter, version: first.version, file: first.file, hash: version,
+        attempt: proposalId, locations, firstFailure: first.id },
+    } }
+    await assert.rejects(tool('estimate_propose', { ...args, candidate: {
+      ...args.candidate, conversion: { ...args.candidate.conversion, converter: 'wrong-tool' },
+    } }))
+    const stored = await tool('estimate_propose', args)
+    assert.equal(stored.structuredContent?.draftId, proposalId)
+    assert.equal((await tool('estimate_propose', args)).structuredContent?.draftId, proposalId)
+    assert.equal(await findDocument(cell, proposalId), undefined)
+    const history = (await listPluginAttempts(cell, registration.id)).attempts
+    assert.equal(history.find(item => item.id === first.id)?.reason, first.reason)
+    assert.equal(history.find(item => item.id === proposalId)?.firstFailure, first.id)
+    const row = (await listDrafts(cell))[0]
+    const { renderToStaticMarkup } = await import('react-dom/server')
+    const { createElement } = await import('react')
+    const { PluginManifestDetails } = await import('../src/components/plugin-store')
+    const { DraftSourceComparison } = await import('../src/components/cell-management')
+    assert.match(renderToStaticMarkup(createElement(PluginManifestDetails, { manifest, locale: 'ko' })), /견적서 v2.*kata-mcp-import@1.*없음/)
+    const comparison = renderToStaticMarkup(createElement(DraftSourceComparison, { draft: row, locale: 'ko' }))
+    assert.match(comparison, /원본 관측값.*후보값.*Sheet!A1/)
+    assert.equal((await confirmDraft(cell, row.id, actor, row.version, Object.keys(evidence), [])).outcome, 'invalid')
+    const second = Object.fromEntries(['소계', '합계'].map(key => [key, [claim('second-' + key, values[key])]]))
+    assert.equal((await confirmDraft(cell, row.id, actor, row.version, Object.keys(evidence), [], second)).outcome, 'confirmed')
+    await deactivatePlugin(cell, actor, registration.id)
+    assert.equal(await readPluginScope(cell, registration.id, credential), undefined)
+    await assert.rejects(tool('record_import_failure', { ...first, id: crypto.randomUUID() }))
+    const refused = crypto.randomUUID()
+    await assert.rejects(tool('estimate_propose', { ...args, proposalId: refused,
+      candidate: { ...args.candidate, conversion: { ...args.candidate.conversion, attempt: refused } },
+    }))
+    assert.equal((await listPluginAttempts(cell, registration.id)).attempts.length, 2)
+    assert.equal((await findDocument(cell, proposalId))?.id, proposalId)
+  } finally { await client.close(); await server.close() }
 })

@@ -1,3 +1,4 @@
+import { tradeValues } from '../core/trade-review'
 import { TradeReviewForm } from './trade-review'
 import type { EvidenceBook } from '../core/trade-review'
 import type { ImportFailure } from '../../server/cell-drafts'
@@ -104,6 +105,33 @@ export function CellTokens({ accountId, locale }: { accountId: string; locale: L
   </section>
 }
 
+export function DraftSourceComparison({ draft, locale }: { draft: CellDraft; locale: Locale }) {
+  const conversion = draft.candidate.conversion
+  if (!conversion) return null
+  const t = {
+    ko: ['원본 셀과 후보 대조', '칸', '원본 관측값', '후보값', '원본 위치'],
+    en: ['Compare source cells and candidates', 'Field', 'Source value', 'Candidate', 'Source location'],
+    ja: ['元のセルと候補を照合', '項目', '原本の観測値', '候補値', '原本の位置'],
+  }[locale]
+  const values = tradeValues(draft.type, draft.fields)
+  return <details>
+    <summary>{t[0]}</summary>
+    <p>{conversion.file} · {conversion.converter} {conversion.version}</p>
+    <table className="draft-source-values">
+      <thead><tr>{t.slice(1).map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
+      <tbody>{Object.entries(values).map(([field, value]) => {
+        const location = conversion.locations[field]
+        const position = location && location.sheet + '!' + location.cells
+        const observed = draft.candidate.evidence[field]?.filter(item => item.source.kind === 'file'
+          && item.source.original === conversion.file && item.source.version === conversion.hash
+          && item.source.position === position).map(item => String(item.value))
+        return <tr key={field}><th scope="row">{field}</th><td>{[...new Set(observed)].join(' / ') || '—'}</td>
+          <td>{value == null ? '—' : String(value)}</td><td>{position ?? '—'}</td></tr>
+      })}</tbody>
+    </table>
+  </details>
+}
+
 export function DraftInbox({ accountId, locale, onConfirm }: {
   accountId: string; locale: Locale; onConfirm: () => void
 }) {
@@ -184,6 +212,7 @@ export function DraftInbox({ accountId, locale, onConfirm }: {
           <dl>{Object.entries(draft.fields).map(([name, value]) => <div key={name}>
             <dt>{name}</dt><dd>{typeof value === 'string' ? value : JSON.stringify(value)}</dd>
           </div>)}</dl>
+          <DraftSourceComparison draft={draft} locale={locale} />
           <div className="cell-actions">
             <TradeReviewForm key={draft.version} type={draft.type} fields={draft.fields} candidate={draft.candidate}
               locale={locale} busy={busy} onConfirm={(evidence, selected, individual) =>
@@ -192,6 +221,14 @@ export function DraftInbox({ accountId, locale, onConfirm }: {
           </div>
         </article>
       </li>)}</ul>
+      {failures.length > 0 && <details>
+        <summary>{{ ko: '실패한 가져오기', en: 'Failed imports', ja: '失敗したインポート' }[locale]} ({failures.length})</summary>
+        <ul className="plugin-history">{failures.map(failure => <li key={failure.id}>
+          <strong>{failure.file}</strong>
+          <p>{failure.converter} {failure.version} · {failure.stage} · {failure.reason}</p>
+          <code>{failure.id}</code>{failure.firstFailure && <> · <code>{failure.firstFailure}</code></>}
+        </li>)}</ul>
+      </details>}
     </dialog>
   </>
 }

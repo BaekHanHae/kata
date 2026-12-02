@@ -5,6 +5,7 @@ import { draftSchemas, type FieldIssue } from '../src/core/validator'
 import { fieldIssues, isRecord, readTypedDocuments, referenceIssues } from './cell-documents'
 import { parseCandidate, proposeDraft, recordImportFailure } from './cell-drafts'
 import { findCell, openCell, type CellDatabase, type CellEnv } from './cell-storage'
+import { authenticatePlugin, type PluginScope } from './cell-plugins'
 import { authenticateCellToken } from './cell-tokens'
 
 const docId = { type: 'string', pattern: '^[a-zA-Z0-9_-]{1,128}$' }
@@ -74,16 +75,34 @@ const structured = (value: Record<string, unknown>) => ({
   structuredContent: value,
 })
 
-export function addTools(server: Server, cell: CellDatabase, submitter: { tokenId: string; name: string }) {
-  server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: [...tools.values()].map(({ tool }) => tool) }))
+export function addTools(server: Server, cell: CellDatabase, submitter: { tokenId: string; name: string }, scope?: PluginScope) {
+  const allowed = (name: string) => scope ? name === 'estimate_propose' || name === 'record_import_failure'
+    : name !== 'record_import_failure'
+  server.setRequestHandler(ListToolsRequestSchema, async () => ({
+    tools: [...tools.values()].map(({ tool }) => tool).filter(tool => allowed(tool.name)),
+  }))
   server.setRequestHandler(CallToolRequestSchema, async request => {
-    const entry = tools.get(request.params.name)
-    if (!entry) throw new McpError(ErrorCode.InvalidParams, 'Unknown tool')
+    const name = request.params.name
+    const entry = tools.get(name)
+    if (!entry || !allowed(name)) throw new McpError(ErrorCode.InvalidParams, 'Tool unavailable for this credential')
     const { type, action } = entry
     const args = request.params.arguments ?? {}
+    const manifest = scope?.registration.manifest
+    // requiredContract is a store label. T04 sends no contract-name field;
+    // the authenticated registration pins the converter name, version and target.
+    const matches = (data: unknown) => manifest && isRecord(data)
+      && data.converter === manifest.id && data.version === manifest.version
     if (action === 'importFailure') {
-      try { return structured({ id: await recordImportFailure(cell, args, submitter) }) }
-      catch { throw new McpError(ErrorCode.InvalidParams, 'Invalid import failure or attempt ID conflict') }
+      if (!matches(args)) throw new McpError(ErrorCode.InvalidParams, 'Wrong registered converter or release')
+      try { return structured({ id: await recordImportFailure(cell, args, submitter, scope) }) }
+      catch { throw new McpError(ErrorCode.InvalidParams, 'Invalid follow-up, attempt ID conflict, or inactive registration') }
+    }
+    if ((args.input === 'plugin') !== !!scope) {
+      throw new McpError(ErrorCode.InvalidParams, 'Plugin submissions require the registered plugin credential')
+    }
+    if (scope && (!isRecord(args.candidate) || !matches(args.candidate.conversion)
+      || !manifest?.targetTypes.some(target => target.typeName === type))) {
+      throw new McpError(ErrorCode.InvalidParams, 'Wrong registered converter, release or target')
     }
     if (action === 'read') {
       const { id, after, limit } = args
@@ -109,8 +128,8 @@ export function addTools(server: Server, cell: CellDatabase, submitter: { tokenI
     if (!parsed || parsed.conversion && proposalId !== undefined && parsed.conversion.attempt !== proposalId) {
       throw new McpError(ErrorCode.InvalidParams, 'Invalid candidate or incomplete conversion record')
     }
-    try { return structured({ valid: true, issues: [], draftId: await proposeDraft(cell, type, fields, submitter, parsed, proposalId) }) }
-    catch { throw new McpError(ErrorCode.InvalidParams, 'Invalid attempt ID, first failure, or conflicting proposal') }
+    try { return structured({ valid: true, issues: [], draftId: await proposeDraft(cell, type, fields, submitter, parsed, proposalId, scope) }) }
+    catch { throw new McpError(ErrorCode.InvalidParams, 'Invalid attempt ID, first failure, conflicting proposal, or inactive registration') }
   })
 }
 
@@ -125,17 +144,22 @@ export async function serveCellMcp({ request, env }: { request: Request; env: Ce
     return json('Origin not allowed', 403)
   }
   try {
-    const token = await authenticateCellToken(env, request.headers.get('Authorization'))
-    if (!token) return json('Valid cell token required', 401, { 'WWW-Authenticate': 'Bearer' })
-    const entry = await findCell(env, token.userId)
-    if (!entry) return json('Cell not found', 403)
+    const authorization = request.headers.get('Authorization')
+    const plugin = await authenticatePlugin(env, authorization)
+    const token = plugin ? undefined : await authenticateCellToken(env, authorization)
+    if (!plugin && !token) return json('Valid cell credential required', 401, { 'WWW-Authenticate': 'Bearer' })
+    const entry = token && await findCell(env, token.userId)
+    if (!plugin && !entry) return json('Cell not found', 403)
+    const cell = plugin?.cell ?? openCell(env, entry!.cellDbId)
+    const submitter = plugin ? { tokenId: plugin.scope.tokenId, name: plugin.scope.registration.manifest.name }
+      : { tokenId: token!.id, name: token!.name }
     if (Number(request.headers.get('Content-Length')) > maxRequestSize) return json('Request too large', 413)
     // The SDK performs protocol parsing and response negotiation.
     const raw = await request.arrayBuffer()
     if (raw.byteLength > maxRequestSize) return json('Request too large', 413)
     const boundedRequest = new Request(request.url, { method: 'POST', headers: request.headers, body: raw })
     const server = new Server({ name: 'kata-cell', version: '1.0.0' }, { capabilities: { tools: {} } })
-    addTools(server, openCell(env, entry.cellDbId), { tokenId: token.id, name: token.name })
+    addTools(server, cell, submitter, plugin?.scope)
     const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })
     await server.connect(transport)
     try {

@@ -48,7 +48,7 @@ async function cloudDatabase(env: CellEnv, name: string) {
   }
 }
 
-type Table = 'types' | 'documents' | 'relations' | 'index_values' | 'events' | 'drafts' | 'import_attempts'
+type Table = 'types' | 'documents' | 'relations' | 'index_values' | 'events' | 'drafts' | 'import_attempts' | 'plugin_registrations'
 
 export function openCell(env: CellEnv, id: string) {
   const local = /^local_[0-9a-f]{48}$/.test(id) ? env.LOCAL_CELLS_DB : undefined
@@ -68,7 +68,7 @@ export function openCell(env: CellEnv, id: string) {
   async function rows(sql: string, params?: string[]) {
     return (await batch([{ sql, params }]))[0].results ?? []
   }
-  return { table, batch, rows }
+  return { id, table, batch, rows }
 }
 
 export type CellDatabase = ReturnType<typeof openCell>
@@ -77,6 +77,12 @@ export function draftTableStatement(cell: CellDatabase) {
   return { sql: `CREATE TABLE IF NOT EXISTS ${cell.table('drafts')} (
     id TEXT PRIMARY KEY NOT NULL, type TEXT NOT NULL, fields TEXT NOT NULL,
     source TEXT NOT NULL, created_at TEXT NOT NULL
+  )` }
+}
+
+export function attemptTableStatement(cell: CellDatabase) {
+  return { sql: `CREATE TABLE IF NOT EXISTS ${cell.table('import_attempts')} (
+    id TEXT PRIMARY KEY, token_id TEXT NOT NULL, payload TEXT NOT NULL, first_failure TEXT, failed INTEGER NOT NULL
   )` }
 }
 

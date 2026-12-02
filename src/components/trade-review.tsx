@@ -79,10 +79,7 @@ export function TradeReviewForm({ type, fields, candidate, previous, locale, bus
             {issue && ' · ' + issue}</li>)}</ul>}
         <label><input type="checkbox" name="individual" value={row.field} /> {t.individual}</label>
       </li>)}</ul>}
-      {rows.length > 0 && <label>{t.evidence}<textarea name="evidence" rows={3} onBlur={event => {
-        const next = readEvidence(event.currentTarget.value)
-        if (next) setAdditional(next)
-      }} /></label>}
+      {rows.length > 0 && <label>{t.evidence}<textarea name="evidence" rows={3} /></label>}
       <Button type="submit">{t.confirm}</Button>
     </fieldset>
     {error && <p role="alert">{error}</p>}

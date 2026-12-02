@@ -5,7 +5,8 @@ import {
 } from '../src/core/trade-review'
 import type { Candidates } from '../src/core/validator'
 import { decode, findDocument, insertDocument, isRecord } from './cell-documents'
-import { draftTableStatement, type CellDatabase } from './cell-storage'
+import { pluginWriteGuard, type PluginScope } from './cell-plugins'
+import { attemptTableStatement, draftTableStatement, type CellDatabase } from './cell-storage'
 
 type Submitter = { tokenId: string; name: string }
 export type CellDraft = { id: string; type: string; fields: Candidates; source: string; created_at: string
@@ -16,12 +17,6 @@ type Attempt = { id: string; token_id: string; payload: string; first_failure: s
 const object = (value: unknown) => isRecord(value) ? value : {}
 const idPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/
 const hashPattern = /^[a-f0-9]{64}$/i
-
-function attemptTable(cell: CellDatabase) {
-  return { sql: `CREATE TABLE IF NOT EXISTS ${cell.table('import_attempts')} (
-    id TEXT PRIMARY KEY, token_id TEXT NOT NULL, payload TEXT NOT NULL, first_failure TEXT, failed INTEGER NOT NULL
-  )` }
-}
 
 async function findAttempt(cell: CellDatabase, id: string) {
   const [row] = await cell.rows(`SELECT * FROM ${cell.table('import_attempts')} WHERE id = ?`, [id])
@@ -37,21 +32,23 @@ async function failureRoot(cell: CellDatabase, id: string | undefined, submitter
   return row.first_failure || row.id
 }
 
-export async function recordImportFailure(cell: CellDatabase, value: unknown, submitter: Submitter) {
+export async function recordImportFailure(cell: CellDatabase, value: unknown, submitter: Submitter, scope?: PluginScope) {
   const { id, file, hash, converter, version, stage, reason, firstFailure } = object(value)
   if (typeof id !== 'string' || !idPattern.test(id) || typeof hash !== 'string' || !hashPattern.test(hash)
     || ![file, converter, version, stage, reason].every(entry => typeof entry === 'string' && entry.trim() && entry.length <= 2048)
     || firstFailure !== undefined && typeof firstFailure !== 'string') throw new Error('Invalid import failure')
-  await cell.batch([attemptTable(cell)])
+  await cell.batch([attemptTableStatement(cell)])
   const root = await failureRoot(cell, firstFailure, submitter, String(file))
   const data = { id, file, hash, converter, version, stage, reason, firstFailure: root ?? undefined }
   const encoded = canonicalFields(data)
+  const guard = pluginWriteGuard(cell, scope)
   const [inserted] = await cell.batch([{
     sql: `INSERT INTO ${cell.table('import_attempts')} (id, token_id, payload, first_failure, failed)
-      VALUES (?, ?, ?, ?, 1) ON CONFLICT(id) DO NOTHING RETURNING id`,
-    params: [id, submitter.tokenId, canonicalFields({ ...data, at: new Date().toISOString() }), root ?? ''],
+      SELECT ?, ?, ?, ?, 1 WHERE ${guard.sql} ON CONFLICT(id) DO NOTHING RETURNING id`,
+    params: [id, submitter.tokenId, canonicalFields({ ...data, at: new Date().toISOString() }), root ?? '', ...guard.params],
   }])
   if (!inserted.results?.length) {
+    if (scope && !(await cell.rows(`SELECT 1 WHERE ${guard.sql}`, guard.params)).length) throw new Error('Registration inactive')
     const prior = await findAttempt(cell, id)
     if (!prior || prior.token_id !== submitter.tokenId || !prior.failed
       || canonicalFields({ ...JSON.parse(prior.payload), at: undefined }) !== encoded) throw new Error('Attempt ID conflict')
@@ -60,7 +57,7 @@ export async function recordImportFailure(cell: CellDatabase, value: unknown, su
 }
 
 export async function listImportFailures(cell: CellDatabase): Promise<ImportFailure[]> {
-  await cell.batch([attemptTable(cell)])
+  await cell.batch([attemptTableStatement(cell)])
   const rows = await cell.rows(`SELECT payload FROM ${cell.table('import_attempts')} WHERE failed = 1 ORDER BY id`)
   return rows.map(row => JSON.parse(String(row.payload)))
 }
@@ -84,29 +81,31 @@ export function parseCandidate(value: unknown, type: string, fields: Candidates,
 }
 
 export async function proposeDraft(cell: CellDatabase, type: string, fields: Candidates, submitter: Submitter,
-  candidate: Candidate = { evidence: {} }, id = candidate.conversion?.attempt ?? crypto.randomUUID()) {
+  candidate: Candidate = { evidence: {} }, id = candidate.conversion?.attempt ?? crypto.randomUUID(), scope?: PluginScope) {
   if (!idPattern.test(id)) throw new Error('Invalid proposal ID')
   const conversion = candidate.conversion
   const at = new Date().toISOString()
-  await cell.batch([attemptTable(cell), draftTableStatement(cell)])
+  await cell.batch([attemptTableStatement(cell), draftTableStatement(cell)])
   const root = await failureRoot(cell, conversion?.firstFailure, submitter, conversion?.file ?? '')
   const normalized = conversion ? { ...candidate, conversion: { ...conversion, firstFailure: root ?? undefined } } : candidate
   const encoded = canonicalFields({ fields, candidate: normalized, tokenId: submitter.tokenId })
   const payload = canonicalFields({ type, encoded })
   const attempts = cell.table('import_attempts')
+  const guard = pluginWriteGuard(cell, scope)
   const [, selected] = await cell.batch([{
     sql: `INSERT INTO ${cell.table('drafts')} (id, type, fields, source, created_at)
       SELECT ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM ${attempts} WHERE id = ?)
-      AND NOT EXISTS (SELECT 1 FROM ${cell.table('documents')} WHERE id = ?)
+      AND NOT EXISTS (SELECT 1 FROM ${cell.table('documents')} WHERE id = ?) AND ${guard.sql}
       ON CONFLICT(id) DO NOTHING`,
-    params: [id, type, encoded, submitter.name, at, id, id],
+    params: [id, type, encoded, submitter.name, at, id, id, ...guard.params],
   }, {
     sql: `INSERT INTO ${attempts} (id, token_id, payload, first_failure, failed)
-      SELECT ?, ?, ?, ?, 0 FROM ${cell.table('drafts')} WHERE id = ? AND fields = ?
+      SELECT ?, ?, ?, ?, 0 FROM ${cell.table('drafts')} WHERE id = ? AND fields = ? AND ${guard.sql}
       ON CONFLICT(id) DO NOTHING RETURNING id`,
-    params: [id, submitter.tokenId, payload, root ?? '', id, encoded],
+    params: [id, submitter.tokenId, payload, root ?? '', id, encoded, ...guard.params],
   }])
   if (!selected.results?.length) {
+    if (scope && !(await cell.rows(`SELECT 1 WHERE ${guard.sql}`, guard.params)).length) throw new Error('Registration inactive')
     const prior = await findAttempt(cell, id)
     if (!prior || prior.failed || prior.payload !== payload || prior.token_id !== submitter.tokenId) throw new Error('Proposal ID conflict')
   }

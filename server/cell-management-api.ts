@@ -1,3 +1,5 @@
+import { activatePlugin, deactivatePlugin, issuePluginCredential, listPluginAttempts, listPlugins,
+  PluginStoreError, registerPlugin } from './cell-plugins'
 import { createAuth } from './auth'
 import { isRecord } from './cell-documents'
 import { confirmDraft, discardDraft, listDrafts, listImportFailures } from './cell-drafts'
@@ -7,7 +9,7 @@ import { createCellToken, listCellTokens, revokeCellToken } from './cell-tokens'
 const reply = (body: unknown, status = 200) =>
   Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } })
 
-export function cellManagementApi(resource: 'tokens' | 'drafts') {
+export function cellManagementApi(resource: 'tokens' | 'drafts' | 'plugins') {
   return async ({ request, env }: { request: Request; env: CellEnv }) => {
     const { method } = request
     if (method !== 'GET' && method !== 'POST' && method !== 'DELETE') {
@@ -31,6 +33,31 @@ export function cellManagementApi(resource: 'tokens' | 'drafts') {
       let data: unknown
       try { data = raw ? JSON.parse(raw) : {} } catch { return reply({ message: 'Invalid JSON' }, 400) }
       if (!isRecord(data)) return reply({ message: 'Expected an object' }, 400)
+      if (resource === 'plugins') {
+        const cell = openCell(env, entry.cellDbId)
+        if (method === 'GET') {
+          const query = new URL(request.url).searchParams
+          const after = query.get('after') ?? ''
+          const history = query.get('history')
+          if (after.length > 36) return reply({ message: 'Invalid cursor' }, 400)
+          return reply(history ? await listPluginAttempts(cell, history, after) : await listPlugins(cell, after))
+        }
+        if (method === 'DELETE' && typeof data.id === 'string') {
+          return reply({ registration: await deactivatePlugin(cell, userId, data.id) })
+        }
+        if (method === 'POST') {
+          if (data.action === 'register') {
+            return reply({ registration: await registerPlugin(cell, userId, data.manifest, data.releaseHash, data.requestedConnections) })
+          }
+          if (typeof data.id === 'string' && data.action === 'activate') {
+            return reply({ registration: await activatePlugin(cell, userId, data.id, data.checks) })
+          }
+          if (typeof data.id === 'string' && data.action === 'credential') {
+            return reply({ credential: await issuePluginCredential(cell, userId, data.id) })
+          }
+        }
+        return reply({ message: 'Invalid store action' }, 400)
+      }
       if (resource === 'tokens') {
         if (method === 'GET') return reply({ tokens: await listCellTokens(env, userId) })
         if (method === 'POST') {
@@ -64,6 +91,7 @@ export function cellManagementApi(resource: 'tokens' | 'drafts') {
       if (result.outcome === 'invalid') return reply({ message: result.reason }, 422)
       return reply({ document: result.document })
     } catch (error) {
+      if (error instanceof PluginStoreError) return reply({ message: error.message }, 422)
       console.error('Cell management failed', resource, error instanceof Error ? error.name : 'unknown')
       return reply({ message: 'Cell unavailable. Try again later.' }, 503)
     }
