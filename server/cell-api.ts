@@ -1,6 +1,7 @@
+import { InvalidCellArchiveError } from '../src/core/cell-archive'
 import { syncBatchSize } from '../src/core/sync-documents'
 import { createAuth } from './auth'
-import { pullDocuments, pullRevisions, pushDocuments } from './cell-documents'
+import { pullDocuments, pullRevisions, pushDocuments, restoreDocuments } from './cell-documents'
 import { findCell, openCell, startCell, type CellEnv } from './cell-storage'
 
 const maxRequestLength = 3 * 1024 * 1024
@@ -48,6 +49,13 @@ export function cellApi(route: 'status' | 'start' | 'documents') {
       if (Number(request.headers.get('Content-Length')) > maxRequestLength) return json({ message: 'Request too large' }, 413)
       const raw = await request.text()
       if (raw.length > maxRequestLength) return json({ message: 'Request too large' }, 413)
+      if (new URL(request.url).searchParams.get('archive') === '1') {
+        try { return json(await restoreDocuments(database, raw)) }
+        catch (error) {
+          if (error instanceof InvalidCellArchiveError) return json({ message: 'Invalid cell archive' }, 400)
+          throw error
+        }
+      }
       let input: { documents?: unknown } | null
       try { input = JSON.parse(raw) } catch { return json({ message: 'Invalid JSON' }, 400) }
       if (!Array.isArray(input?.documents) || input.documents.length > syncBatchSize) {

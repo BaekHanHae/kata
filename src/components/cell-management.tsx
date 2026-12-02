@@ -1,3 +1,6 @@
+import { TradeReviewForm } from './trade-review'
+import type { EvidenceBook } from '../core/trade-review'
+import type { ImportFailure } from '../../server/cell-drafts'
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { manageCell } from '../core/cell-management'
 import type { CellDraft } from '../../server/cell-drafts'
@@ -109,6 +112,7 @@ export function DraftInbox({ accountId, locale, onConfirm }: {
   const refreshId = useRef(0)
   const mutating = useRef(false)
   const [drafts, setDrafts] = useState<CellDraft[]>()
+  const [failures, setFailures] = useState<ImportFailure[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const id = useId()
@@ -117,9 +121,10 @@ export function DraftInbox({ accountId, locale, onConfirm }: {
     if (mutating.current) return
     const revision = ++refreshId.current
     try {
-      const result = await manageCell<{ drafts: CellDraft[] }>(accountId, 'drafts')
+      const result = await manageCell<{ drafts: CellDraft[]; failures: ImportFailure[] }>(accountId, 'drafts')
       if (revision === refreshId.current) {
         setDrafts(result.drafts)
+        setFailures(result.failures)
         if (showError) setError('')
       }
     } catch (error) {
@@ -139,14 +144,15 @@ export function DraftInbox({ accountId, locale, onConfirm }: {
     }
   }, [refresh])
 
-  async function act(draft: CellDraft, method: 'POST' | 'DELETE') {
+  async function act(draft: CellDraft, method: 'POST' | 'DELETE',
+    evidence?: EvidenceBook, selected?: string[], individual?: string[]) {
     if (mutating.current) return
     mutating.current = true
     refreshId.current += 1
     setBusy(true)
     setError('')
     try {
-      await manageCell(accountId, 'drafts', method, { id: draft.id })
+      await manageCell(accountId, 'drafts', method, { id: draft.id, ...(method === 'POST' ? { version: draft.version, evidence, selected, individual } : {}) })
       setDrafts(current => current?.filter(item => item.id !== draft.id))
       if (method === 'POST') onConfirm()
     } catch (error) {
@@ -179,7 +185,9 @@ export function DraftInbox({ accountId, locale, onConfirm }: {
             <dt>{name}</dt><dd>{typeof value === 'string' ? value : JSON.stringify(value)}</dd>
           </div>)}</dl>
           <div className="cell-actions">
-            <Button type="button" disabled={busy} onClick={() => act(draft, 'POST')}>{t.confirm}</Button>
+            <TradeReviewForm key={draft.version} type={draft.type} fields={draft.fields} candidate={draft.candidate}
+              locale={locale} busy={busy} onConfirm={(evidence, selected, individual) =>
+                void act(draft, 'POST', evidence, selected, individual)} />
             <Button type="button" variant="outline" disabled={busy} onClick={() => act(draft, 'DELETE')}>{t.discard}</Button>
           </div>
         </article>

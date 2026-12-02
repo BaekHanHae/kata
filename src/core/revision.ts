@@ -1,3 +1,4 @@
+import { tradeType } from './trade-review'
 import type { DocumentRecord } from './store'
 import { customDocumentDetails, customDocumentType, customRecordIssues, objectValue, storageSchemas as baseSchemas } from './custom-type'
 import { validate, type Candidates, type Field } from './validator'
@@ -124,5 +125,6 @@ export function compareRevisions(a: DocumentRecord, b: DocumentRecord) {
 
 export function snapshotDocument(root: DocumentRecord, revision?: DocumentRecord): DocumentRecord {
   if (!revision) return root
-  return { ...root, fields: revisionData(revision.fields).값, updatedAt: revision.updatedAt, revisionId: revision.id }
+  return { ...root, fields: revisionData(revision.fields).값, updatedAt: revision.updatedAt, revisionId: revision.id,
+    review: revision.review, typeVersion: revision.review && tradeType(root.type) ? 2 : root.typeVersion }
 }

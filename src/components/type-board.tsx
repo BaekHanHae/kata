@@ -1,3 +1,4 @@
+import { usableTrade } from '../core/trade-review'
 import { ArrowLeft, ArrowUp, Mic } from 'lucide-react'
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { daysUntil, inspectBoardChange, matchesBoardTarget, parseBoardCommand } from '../core/board'
@@ -82,7 +83,9 @@ export function TypeBoard({ active, locale, type, types, records, allRecords, ac
   const showingBoard = board && !!group
   const choices = group?.values ?? []
   const lookup = new Map(records.map(record => [record.id, record]))
-  const filtered = searchEntries(records.map(toSearchEntry), query).documents.map(record => lookup.get(record.id)!)
+  const searching = !!query.words.trim() || query.conditions.length > 0
+  const filtered = searching ? searchEntries(records.filter(record => usableTrade(record.type, record.fields, record.review))
+    .map(toSearchEntry), query).documents.map(record => lookup.get(record.id)!) : records
   const dueField = type.fields.find(field => field.type === 'date' && field.name === '기한')
     ?? type.fields.find(field => field.type === 'date' && field.name.endsWith('기한'))
   const cardMeta = (record: DocumentRecord) => editableValues(record.type, record.fields)

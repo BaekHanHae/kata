@@ -48,7 +48,7 @@ async function cloudDatabase(env: CellEnv, name: string) {
   }
 }
 
-type Table = 'types' | 'documents' | 'relations' | 'index_values' | 'events' | 'drafts'
+type Table = 'types' | 'documents' | 'relations' | 'index_values' | 'events' | 'drafts' | 'import_attempts'
 
 export function openCell(env: CellEnv, id: string) {
   const local = /^local_[0-9a-f]{48}$/.test(id) ? env.LOCAL_CELLS_DB : undefined
@@ -80,7 +80,7 @@ export function draftTableStatement(cell: CellDatabase) {
   )` }
 }
 
-async function initializeCell(cell: CellDatabase) {
+export async function initializeCell(cell: CellDatabase) {
   const { table, batch } = cell
   const types = table('types'), documents = table('documents'), relations = table('relations')
   await batch([

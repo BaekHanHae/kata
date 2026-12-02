@@ -1,6 +1,6 @@
 import { createAuth } from './auth'
 import { isRecord } from './cell-documents'
-import { confirmDraft, discardDraft, listDrafts } from './cell-drafts'
+import { confirmDraft, discardDraft, listDrafts, listImportFailures } from './cell-drafts'
 import { findCell, openCell, type CellEnv } from './cell-storage'
 import { createCellToken, listCellTokens, revokeCellToken } from './cell-tokens'
 
@@ -27,7 +27,7 @@ export function cellManagementApi(resource: 'tokens' | 'drafts') {
       const entry = await findCell(env, userId)
       if (!entry) return reply({ message: 'Start your cell first' }, 409)
       const raw = method === 'GET' ? '' : await request.text()
-      if (raw.length > 2048) return reply({ message: 'Request too large' }, 413)
+      if (raw.length > 128 * 1024) return reply({ message: 'Request too large' }, 413)
       let data: unknown
       try { data = raw ? JSON.parse(raw) : {} } catch { return reply({ message: 'Invalid JSON' }, 400) }
       if (!isRecord(data)) return reply({ message: 'Expected an object' }, 400)
@@ -42,7 +42,10 @@ export function cellManagementApi(resource: 'tokens' | 'drafts') {
         }
       }
       const { id } = data
-      if (resource === 'drafts' && method === 'GET') return reply({ drafts: await listDrafts(openCell(env, entry.cellDbId)) })
+      if (resource === 'drafts' && method === 'GET') {
+        const db = openCell(env, entry.cellDbId)
+        return reply({ drafts: await listDrafts(db), failures: await listImportFailures(db) })
+      }
       if (typeof id !== 'string' || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id)) {
         return reply({ message: 'Invalid ID' }, 400)
       }
@@ -53,7 +56,10 @@ export function cellManagementApi(resource: 'tokens' | 'drafts') {
       if (method === 'DELETE') {
         return await discardDraft(db, id) ? reply({ discarded: true }) : reply({ message: 'Draft not found' }, 404)
       }
-      const result = await confirmDraft(db, id)
+      const { version, individual = [], selected = [], evidence } = data
+      if (typeof version !== 'string' || !/^[a-f0-9]{64}$/.test(version) || !Array.isArray(individual)
+        || individual.some(key => typeof key !== 'string') || !Array.isArray(selected) || selected.some(key => typeof key !== 'string')) return reply({ message: 'Invalid review' }, 400)
+      const result = await confirmDraft(db, id, userId, version, selected, individual, evidence)
       if (result.outcome === 'missing') return reply({ message: 'Draft not found' }, 404)
       if (result.outcome === 'invalid') return reply({ message: result.reason }, 422)
       return reply({ document: result.document })

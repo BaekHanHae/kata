@@ -3,7 +3,7 @@ import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/
 import { CallToolRequestSchema, ErrorCode, ListToolsRequestSchema, McpError, type Tool } from '@modelcontextprotocol/sdk/types.js'
 import { draftSchemas, type FieldIssue } from '../src/core/validator'
 import { fieldIssues, isRecord, readTypedDocuments, referenceIssues } from './cell-documents'
-import { proposeDraft } from './cell-drafts'
+import { parseCandidate, proposeDraft, recordImportFailure } from './cell-drafts'
 import { findCell, openCell, type CellDatabase, type CellEnv } from './cell-storage'
 import { authenticateCellToken } from './cell-tokens'
 
@@ -21,6 +21,7 @@ const moneyItem = {
 
 function fieldSchema(field: FieldIssue['field']) {
   switch (field.type) {
+    case 'number': return { type: 'integer', minimum: 0 }
     case 'status': return { type: 'string', enum: field.values }
     case 'date': return { type: 'string', format: 'date', pattern: '^\\d{4}-\\d{2}-\\d{2}$' }
     case 'ref': return { type: 'string', pattern: '^doc:[^\\s:]+$' }
@@ -32,7 +33,7 @@ function fieldSchema(field: FieldIssue['field']) {
 }
 
 function defineTools() {
-  const registry = new Map<string, { tool: Tool; type: string; action: 'read' | 'validate' | 'propose' }>()
+  const registry = new Map<string, { tool: Tool; type: string; action: 'read' | 'validate' | 'propose' | 'importFailure' }>()
   for (const [key, schema] of Object.entries(draftSchemas)) {
     const prefix = key.replace(/[A-Z]/g, letter => '_' + letter.toLowerCase())
     const fields = {
@@ -53,10 +54,17 @@ function defineTools() {
           type: 'object',
           properties: { id: docId, after: docId, limit: { type: 'integer', minimum: 1, maximum: 100 } },
           additionalProperties: false,
-        } : { type: 'object', properties: { fields }, required: ['fields'], additionalProperties: false },
+        } : { type: 'object', properties: action === 'propose' ? { fields, proposalId: docId, candidate: { type: 'object' },
+          input: { enum: ['agent', 'plugin'] } } : { fields }, required: ['fields'], additionalProperties: false },
       } })
     }
   }
+  registry.set('record_import_failure', { type: '', action: 'importFailure', tool: {
+    name: 'record_import_failure', description: 'Record a failed file conversion in the draft inbox.',
+    inputSchema: { type: 'object', additionalProperties: false,
+      properties: Object.fromEntries(['id', 'file', 'hash', 'converter', 'version', 'stage', 'reason', 'firstFailure']
+        .map(key => [key, { type: 'string' }])), required: ['id', 'file', 'hash', 'converter', 'version', 'stage', 'reason'] },
+  } })
   return registry
 }
 
@@ -66,13 +74,17 @@ const structured = (value: Record<string, unknown>) => ({
   structuredContent: value,
 })
 
-function addTools(server: Server, cell: CellDatabase, source: string) {
+export function addTools(server: Server, cell: CellDatabase, submitter: { tokenId: string; name: string }) {
   server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: [...tools.values()].map(({ tool }) => tool) }))
   server.setRequestHandler(CallToolRequestSchema, async request => {
     const entry = tools.get(request.params.name)
     if (!entry) throw new McpError(ErrorCode.InvalidParams, 'Unknown tool')
     const { type, action } = entry
     const args = request.params.arguments ?? {}
+    if (action === 'importFailure') {
+      try { return structured({ id: await recordImportFailure(cell, args, submitter) }) }
+      catch { throw new McpError(ErrorCode.InvalidParams, 'Invalid import failure or attempt ID conflict') }
+    }
     if (action === 'read') {
       const { id, after, limit } = args
       const validId = (value: unknown): value is string => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(value)
@@ -89,7 +101,16 @@ function addTools(server: Server, cell: CellDatabase, source: string) {
     if (!issues.length && isRecord(fields)) issues.push(...await referenceIssues(cell, type, fields))
     if (issues.length || !isRecord(fields)) return structured({ valid: false, issues })
     if (action === 'validate') return structured({ valid: true, issues: [] })
-    return structured({ valid: true, issues: [], draftId: await proposeDraft(cell, type, fields, source) })
+    const { input, candidate, proposalId } = args
+    if (input !== undefined && input !== 'agent' && input !== 'plugin' || proposalId !== undefined && typeof proposalId !== 'string') {
+      throw new McpError(ErrorCode.InvalidParams, 'Invalid proposal')
+    }
+    const parsed = parseCandidate(candidate, type, fields, input === 'plugin')
+    if (!parsed || parsed.conversion && proposalId !== undefined && parsed.conversion.attempt !== proposalId) {
+      throw new McpError(ErrorCode.InvalidParams, 'Invalid candidate or incomplete conversion record')
+    }
+    try { return structured({ valid: true, issues: [], draftId: await proposeDraft(cell, type, fields, submitter, parsed, proposalId) }) }
+    catch { throw new McpError(ErrorCode.InvalidParams, 'Invalid attempt ID, first failure, or conflicting proposal') }
   })
 }
 
@@ -114,7 +135,7 @@ export async function serveCellMcp({ request, env }: { request: Request; env: Ce
     if (raw.byteLength > maxRequestSize) return json('Request too large', 413)
     const boundedRequest = new Request(request.url, { method: 'POST', headers: request.headers, body: raw })
     const server = new Server({ name: 'kata-cell', version: '1.0.0' }, { capabilities: { tools: {} } })
-    addTools(server, openCell(env, entry.cellDbId), token.name)
+    addTools(server, openCell(env, entry.cellDbId), { tokenId: token.id, name: token.name })
     const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })
     await server.connect(transport)
     try {

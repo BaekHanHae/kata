@@ -1,6 +1,8 @@
+import { buildReview, cellEvidenceIssue, confirmedTrade, reviewVersion, stable, tradeType, tradeValues, usableTrade, validReview, type Candidate, type Review } from './trade-review'
+import { tradeIssue } from './trade-relations'
 import projectSeed from '../../project-kata.json'
 import { prepareArchiveImport } from './cell-archive'
-import { canonicalFields, documentRefs, localSeedId, replaceDocumentRef } from './sync-documents'
+import { canonicalFields, documentRefs, localSeedId } from './sync-documents'
 import { customDefinitionType, customDocumentType, definitionError, latestDefinitions, normalizedName, readDefinition, type CustomDefinition } from './custom-type'
 import { searchEntries, toSearchEntry, type SearchEntry, type SearchQuery } from './document-search'
 import { draftSchemas, estimateSchema, projectSchema, validate, type Candidates, type DraftType } from './validator'
@@ -14,6 +16,8 @@ export type DocumentRecord = {
   updatedAt: string
   revisionId?: string
   pendingRevision?: 1
+  review?: Review
+  typeVersion?: number
 }
 
 const dbName = 'kata-local'
@@ -31,7 +35,7 @@ export function matchEstimate(records: DocumentRecord[], hint?: string) {
   if (!hint) return undefined
   const normalize = (text: string) => text.trim().replace(/\s+/g, ' ').toLowerCase()
   const query = normalize(hint)
-  const find = (term: string) => records.filter(record => record.type === estimateSchema.type_name &&
+  const find = (term: string) => records.filter(record => record.type === estimateSchema.type_name && usableTrade(record.type, record.fields, record.review) &&
     [record.fields.건명, record.fields.거래처].some(value =>
       term && normalize(String(value ?? '')).includes(term)))
   const full = find(query)
@@ -42,27 +46,40 @@ export function matchEstimate(records: DocumentRecord[], hint?: string) {
 
 function openDatabase(accountId?: string): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(accountId ? `${dbName}-account-${accountId}` : dbName, 3)
+    const request = indexedDB.open(accountId ? `${dbName}-account-${accountId}` : dbName, 4)
     request.onupgradeneeded = event => {
       const db = request.result
       const store = event.oldVersion === 0 ? db.createObjectStore(storeName, { keyPath: 'id' })
         : request.transaction!.objectStore(storeName)
-      if (event.oldVersion < 2) {
-        const index = db.createObjectStore(indexName, { keyPath: 'id' })
-        if (event.oldVersion > 0) {
-          const records = store.openCursor()
-          records.onsuccess = () => {
-            const cursor = records.result
-            if (!cursor) return
-            index.put(toSearchEntry(cursor.value as DocumentRecord))
-            cursor.continue()
+      const upgrade = request.transaction!
+      const index = event.oldVersion < 2 ? db.createObjectStore(indexName, { keyPath: 'id' }) : upgrade.objectStore(indexName)
+      const heads = event.oldVersion < 3 ? db.createObjectStore(headName) : upgrade.objectStore(headName)
+      if (event.oldVersion < 3) {
+        store.createIndex('type', 'type')
+        store.createIndex('revisionRoot', 'fields.원본')
+        store.createIndex('pendingRevision', 'pendingRevision')
+      }
+      if (event.oldVersion > 0) {
+        const all = store.getAll()
+        all.onsuccess = () => {
+          const records = all.result as DocumentRecord[]
+          const latest = new Map<string, DocumentRecord>()
+          for (const item of records) {
+            if (item.type !== revisionType || item.pendingRevision && accountId) continue
+            const root = revisionData(item.fields).원본.slice(4)
+            const prior = latest.get(root)
+            if (!prior || compareRevisions(prior, item) < 0) latest.set(root, item)
+          }
+          index.clear()
+          heads.clear()
+          for (const [id, head] of latest) heads.put(head, id)
+          for (const root of records) {
+            if (root.type === revisionType || root.type === customDefinitionType) continue
+            const record = snapshotDocument(root, latest.get(root.id))
+            if (usableTrade(record.type, record.fields, record.review)) index.put(toSearchEntry(record))
           }
         }
       }
-      db.createObjectStore(headName)
-      store.createIndex('type', 'type')
-      store.createIndex('revisionRoot', 'fields.원본')
-      store.createIndex('pendingRevision', 'pendingRevision')
     }
     request.onerror = () => reject(request.error)
     request.onsuccess = () => resolve(request.result)
@@ -90,7 +107,12 @@ async function transaction<T>(
 function writeRecord(tx: IDBTransaction, record: DocumentRecord, replace = false) {
   const store = tx.objectStore(storeName)
   const request = replace ? store.put(record) : store.add(record)
+  const index = (document: DocumentRecord) => {
+    if (usableTrade(document.type, document.fields, document.review)) tx.objectStore(indexName).put(toSearchEntry(document))
+    else tx.objectStore(indexName).delete(document.id)
+  }
   if (record.type === revisionType) {
+    if (record.pendingRevision) return request
     const rootId = revisionData(record.fields).원본.slice(4)
     const heads = tx.objectStore(headName)
     const head = heads.get(rootId)
@@ -100,12 +122,12 @@ function writeRecord(tx: IDBTransaction, record: DocumentRecord, replace = false
       root.onsuccess = () => {
         if (!root.result) return
         heads.put(record, rootId)
-        tx.objectStore(indexName).put(toSearchEntry(snapshotDocument(root.result, record)))
+        index(snapshotDocument(root.result, record))
       }
     }
     return request
   }
-  if (record.type !== customDefinitionType) tx.objectStore(indexName).put(toSearchEntry(record))
+  if (record.type !== customDefinitionType) index(record)
   return request
 }
 
@@ -122,33 +144,47 @@ export async function searchDocuments(query: SearchQuery, accountId?: string) {
   return searchEntries(entries, query)
 }
 
-export async function saveDocument(kind: DraftType, candidates: Candidates, accountId?: string): Promise<DocumentRecord> {
+export type LocalApproval = { candidate: Candidate; selected: string[]; individual: string[]; id?: string; version?: string }
+
+export async function saveDocument(kind: DraftType, candidates: Candidates, accountId?: string,
+  approval?: LocalApproval): Promise<DocumentRecord> {
   const schema = draftSchemas[kind]
-  if (validate(schema.fields, candidates).length) throw new Error('Invalid document')
+  if (!approval || validate(schema.fields, candidates).length) throw new Error('Invalid or unconfirmed document')
   const fields = Object.fromEntries(schema.fields.filter(({ name }) => name in candidates)
     .map(({ name }) => [name, candidates[name]]))
-  const now = new Date()
-  const record: DocumentRecord = {
-    id: `${now.getTime()}-${crypto.randomUUID()}`,
-    type: schema.type_name,
-    fields,
-    createdAt: now.toISOString(),
-    updatedAt: now.toISOString(),
-  }
-  if (kind === 'invoice') {
-    const target = await transaction('readwrite', tx => {
-      const lookup = tx.objectStore(storeName).get(String(fields.근거견적).slice('doc:'.length))
-      lookup.onsuccess = () => {
-        const estimate: DocumentRecord | undefined = lookup.result
-        if (estimate?.type === estimateSchema.type_name) writeRecord(tx, record)
+  const version = await reviewVersion(fields)
+  if (approval.version && approval.version !== version) throw new Error('stale-confirmation')
+  const at = new Date().toISOString()
+  const review = buildReview(schema.type_name, fields, approval.candidate, approval.selected, approval.individual,
+    accountId ?? 'guest', at, version)
+  if (!validReview(review, tradeValues(schema.type_name, fields)) || !confirmedTrade(schema.type_name, fields, review)) throw new Error('unconfirmed-fields')
+  const record: DocumentRecord = { id: approval.id ?? crypto.randomUUID(), type: schema.type_name,
+    fields, createdAt: at, updatedAt: at, review, typeVersion: schema.type_version }
+  let error = 'save'
+  let saved: DocumentRecord | undefined
+  await transaction('readwrite', tx => {
+    const lookup = tx.objectStore(storeName).getAll()
+    lookup.onsuccess = () => {
+      const records = lookup.result as DocumentRecord[]
+      const existing = records.find(item => item.id === record.id)
+      if (existing) {
+        if (existing.type === record.type && existing.review?.version === version
+          && stable(existing.review.conversion) === stable(review.conversion)) saved = existing
+        else error = 'conflict'
+        return
       }
-      return lookup
-    }, accountId)
-    if (target?.type !== estimateSchema.type_name) throw new MissingEstimateError()
-  } else {
-    await transaction('readwrite', tx => writeRecord(tx, record), accountId)
+      const issue = cellEvidenceIssue(review, new Map(records.map(item => [item.id, item]))) ?? tradeIssue(record, new Map(records.map(item => [item.id, item])))
+      if (issue) { error = issue; return }
+      writeRecord(tx, record)
+      saved = record
+    }
+    return lookup
+  }, accountId)
+  if (!saved) {
+    if (error === 'estimate-reference') throw new MissingEstimateError(error)
+    throw new Error(error)
   }
-  return record
+  return saved
 }
 
 export async function seedProjectOverview(accountId?: string) {
@@ -202,15 +238,23 @@ export function pendingRevisions(accountId: string): Promise<DocumentRecord[]> {
 export async function confirmRevisions(records: DocumentRecord[], accountId: string) {
   if (!records.length) return
   await transaction('readwrite', tx => {
-    const store = tx.objectStore(storeName)
     let request: IDBRequest | undefined
-    for (const { pendingRevision: _, ...record } of records) request = store.put(record)
+    for (const { pendingRevision: _, ...record } of [...records].sort(compareRevisions)) request = writeRecord(tx, record, true)
     return request!
   }, accountId)
 }
 
-export async function saveRevision(document: DocumentRecord, snapshot: Candidates, reason?: RevisionReason, accountId?: string, mergeId?: string) {
+export async function saveRevision(document: DocumentRecord, snapshot: Candidates, reason?: RevisionReason, accountId?: string, mergeId?: string, approval?: LocalApproval) {
   let saved: DocumentRecord | undefined
+  const version = await reviewVersion(snapshot)
+  if (approval?.version && approval.version !== version) throw new Error('stale-confirmation')
+  const at = new Date().toISOString()
+  const changed = Object.entries(tradeValues(document.type, snapshot)).filter(([key, value]) =>
+    stable(value) !== stable(document.review?.fields[key]?.value)).map(([key]) => key)
+  if (changed.length && !approval) throw new Error('unconfirmed-fields')
+  const review = buildReview(document.type, snapshot, approval?.candidate ?? { evidence: {} },
+    approval?.selected ?? changed, approval?.individual ?? changed, accountId ?? 'guest', at, version, document.review)
+  if (!validReview(review, tradeValues(document.type, snapshot)) || !confirmedTrade(document.type, snapshot, review)) throw new Error('unconfirmed-fields')
   let error = 'conflict'
   await transaction('readwrite', tx => {
     const store = tx.objectStore(storeName)
@@ -225,7 +269,7 @@ export async function saveRevision(document: DocumentRecord, snapshot: Candidate
         ...(mergeId ? { 합친개정: `doc:${mergeId}` } : {}),
       }
       if (revisionRecordIssues(fields).length) { error = 'invalid'; return }
-      const record = { ...customRecord(revisionType, fields), pendingRevision: 1 as const }
+      const record = { ...customRecord(revisionType, fields), review, ...(accountId ? { pendingRevision: 1 as const } : {}) }
       const refs = documentRefs(record.type, record.fields)
       let remaining = refs.length
       let valid = true
@@ -240,8 +284,18 @@ export async function saveRevision(document: DocumentRecord, snapshot: Candidate
             if (!valid) { error = 'reference'; return }
             const transition = revisionTransitionIssue(document, parent ?? document, fields, merged)
             if (transition) { error = transition; return }
-            writeRecord(tx, record)
-            saved = record
+            const all = store.getAll()
+            all.onsuccess = () => {
+              const duplicate = (all.result as DocumentRecord[]).find(item => item.type === revisionType && item.pendingRevision
+                && canonicalFields(item.fields) === canonicalFields(record.fields))
+              if (duplicate) { saved = duplicate; return }
+              const issue = cellEvidenceIssue(review, new Map((all.result as DocumentRecord[]).map(item => [item.id, item])))
+                ?? tradeIssue({ id: document.id, type: document.type, fields: snapshot, review },
+                new Map((all.result as DocumentRecord[]).map(item => [item.id, item])), document)
+              if (issue) { error = issue; return }
+              writeRecord(tx, record)
+              saved = record
+            }
           }
         }
       }
@@ -324,55 +378,55 @@ export async function cacheDocuments(accountId: string, records: DocumentRecord[
 }
 
 export async function importCellArchive(text: string, accountId?: string) {
-  const { ordered, failures, originalIds } = prepareArchiveImport(text)
+  const { ordered, failures } = prepareArchiveImport(text)
   const inserted: DocumentRecord[] = []
-  const mapped = new Map<string, string>()
+  const completed = new Set<string>()
   for (const { record, refs, row } of ordered) {
-    const unresolved = refs.find(ref => !mapped.has(ref.to))
+    const unresolved = refs.find(ref => !completed.has(ref.to))
     if (unresolved) {
       failures.push({ row, id: record.id, reason: 'dependency', details: `${unresolved.field} → ${unresolved.to}` })
       continue
     }
-    const fields = { ...record.fields }
-    for (const { field, to } of refs) replaceDocumentRef(record.type, fields, field, `doc:${mapped.get(to)}`)
+    const { fields } = record
     try {
-      const saved = await appendImportedDocument({ ...record, fields }, originalIds, accountId)
-      inserted.push(saved)
-      mapped.set(record.id, saved.id)
-    } catch {
-      failures.push({ row, id: record.id, reason: 'save' })
+      if (record.review && record.review.version !== await reviewVersion(record.type === revisionType
+        ? revisionData(fields).값 : fields)) throw new Error('stale-confirmation')
+      const result = await appendImportedDocument({ ...record, fields }, accountId)
+      if (result.inserted) inserted.push(result.record)
+      completed.add(record.id)
+    } catch (error) {
+      failures.push({ row, id: record.id, reason: 'save', details: error instanceof Error ? error.message : undefined })
     }
   }
-  return { inserted, failures: failures.sort((a, b) => a.row - b.row) }
+  const stored = new Map((await listDocuments(accountId)).map(record => [record.id, record]))
+  return { inserted, failures: failures.sort((a, b) => a.row - b.row),
+    verified: !failures.length && ordered.every(item => sameArchiveRecord(stored.get(item.record.id), item.record)) }
 }
 
-async function appendImportedDocument(record: DocumentRecord, originalIds: Set<string>, accountId?: string) {
-  if (record.type === revisionType) record = { ...record, pendingRevision: 1 }
-  let saved = record
+function sameArchiveRecord(existing: DocumentRecord | undefined, record: DocumentRecord) {
+  if (!existing) return false
+  const { pendingRevision: _a, ...old } = existing
+  const { pendingRevision: _b, ...next } = record
+  return canonicalFields({ ...old, typeVersion: old.typeVersion ?? next.typeVersion }) === canonicalFields(next)
+}
+
+async function appendImportedDocument(record: DocumentRecord, accountId?: string) {
+  if (record.type === revisionType && accountId) record = { ...record, pendingRevision: 1 }
+  const saved = record
+  let inserted = true
+  let conflict = false
   await transaction('readwrite', tx => {
     const store = tx.objectStore(storeName)
-    const lookup = store.getKey(record.id)
+    const lookup = store.get(record.id)
     lookup.onsuccess = () => {
-      if (lookup.result === undefined && record.id !== localSeedId) {
-        writeRecord(tx, saved)
-        return
-      }
-      // Look up replacement keys in the same write transaction as the insert.
-      const allocate = () => {
-        let id: string
-        do { id = crypto.randomUUID() } while (originalIds.has(id))
-        const candidate = store.getKey(id)
-        candidate.onsuccess = () => {
-          if (candidate.result !== undefined) allocate()
-          else {
-            saved = { ...record, id }
-            writeRecord(tx, saved)
-          }
-        }
-      }
-      allocate()
+      const sample = record.id === localSeedId && record.type === projectSchema.type_name && lookup.result
+        && canonicalFields(lookup.result.fields) === canonicalFields(record.fields)
+      if (lookup.result === undefined || sample && !sameArchiveRecord(lookup.result, record)) writeRecord(tx, saved, !!sample)
+      else if (sameArchiveRecord(lookup.result, record)) inserted = false
+      else conflict = true
     }
     return lookup
   }, accountId)
-  return saved
+  if (conflict) throw new Error('Same document ID, different content')
+  return { record: saved, inserted }
 }

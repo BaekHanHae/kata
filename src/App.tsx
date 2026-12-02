@@ -1,3 +1,5 @@
+import { SavedTradeSources, TradeReviewForm } from './components/trade-review'
+import { tradeType, usableTrade, type EvidenceBook } from './core/trade-review'
 import { ArrowUp, BookOpen, Braces, Calculator, ClipboardList, FileCheck, FileText, Link, Menu, Mic, Pin, Plus, Receipt, Search, Settings, X } from 'lucide-react'
 import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
@@ -28,6 +30,7 @@ type Locale = 'en' | 'ko' | 'ja'
 type Theme = 'light dark' | 'light' | 'dark'
 type DocKind = 'workOrder' | 'estimate' | 'invoice'
 type DraftMessage = {
+  saveId: string
   id: number
   kind: 'draft'
   draftType: DraftType
@@ -35,6 +38,7 @@ type DraftMessage = {
   estimate?: DocumentRecord
   referenceFailed?: boolean
   failed?: boolean
+  saveIssue?: string
 }
 type Message =
   | { id: number; kind: 'text'; role: 'user' | 'assistant'; text: string }
@@ -44,7 +48,8 @@ type Message =
 
 function draftFields({ fields, estimate }: DraftMessage): Candidates {
   if (!estimate) return fields
-  return { 항목: estimate.fields.항목, ...fields, 근거견적: estimateReference(estimate) }
+  return { 항목: estimate.fields.항목, ...fields, 근거견적: estimateReference(estimate),
+    ...(estimate.revisionId ? { 견적개정: 'doc:' + estimate.revisionId } : {}) }
 }
 
 const copy = {
@@ -372,18 +377,21 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
     setMessages([{ id: ++sequence.current, kind: 'text', role: 'assistant', text: 'empty' }])
   }
   function onRevisionSaved(record: DocumentRecord) {
+    if (accountId) { cellSync.sync(); return }
     setRecent(items => [record, ...items.filter(item => item.id !== record.id)])
     setMessages(items => items.map(item => item.kind === 'saved-document' && item.record.id === record.id
       ? { ...item, record } : item))
     cellSync.sync()
   }
-  const saveDraft = async (message: DraftMessage) => {
+  const saveDraft = async (message: DraftMessage, evidence: EvidenceBook = {}, selected: string[] = [], individual: string[] = []) => {
     const { id, draftType: kind } = message
     const fields = draftFields(message)
     if (pendingSaves.current.has(id) || validate(draftSchemas[kind].fields, fields).length) return
     pendingSaves.current.add(id)
     try {
-      const record = await saveDocument(kind, fields, accountId)
+      const record = await saveDocument(kind, fields, accountId, {
+        id: message.saveId, candidate: { evidence }, selected, individual,
+      })
       setRecent(items => [record, ...items.filter(item => item.id !== record.id)])
       setReadFailed(false)
       setMessages(items => items.map(item => item.id === id ? { id, kind: 'saved-document', record } : item))
@@ -399,7 +407,7 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
         setMessages(items => items.map(item => item.id === id
           ? { ...message, estimate: undefined, referenceFailed: true } : item))
       } else {
-        setMessages(items => items.map(item => item.id === id ? { ...message, failed: true } : item))
+        setMessages(items => items.map(item => item.id === id ? { ...message, failed: true, saveIssue: error instanceof Error ? error.message : undefined } : item))
       }
     } finally {
       pendingSaves.current.delete(id)
@@ -417,14 +425,13 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
       const year = new Date().getFullYear()
       const parsed = kind === 'invoice' ? extractInvoice(input, year) : undefined
       const fields = parsed?.fields ?? (kind === 'estimate' ? extractEstimate(input, year) : ruleBasedCodec.extract(input, year))
-      const message: DraftMessage = { id, kind: 'draft', draftType: kind, fields, estimate: matchEstimate(recent, parsed?.estimateHint) }
+      const message: DraftMessage = { id, saveId: crypto.randomUUID(), kind: 'draft', draftType: kind, fields, estimate: matchEstimate(recent, parsed?.estimateHint) }
       if (kind === 'workOrder') setGuide(current => {
         if (current?.step === 1 && text === firstExample) return { step: 1, submission: id }
         if (current?.step === 3 && text === secondExample) return { step: 3, submission: id }
         return current
       })
       setMessages(items => [...items, userMessage, message])
-      void saveDraft(message)
     }
     setDraft('')
   }
@@ -438,7 +445,6 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
   const updateDraft = (message: DraftMessage) => {
     if (pendingSaves.current.has(message.id)) return
     setMessages(items => items.map(item => item.id === message.id ? message : item))
-    void saveDraft(message)
   }
   useEffect(() => {
     if (guide?.step === 4) localStorage.setItem(guideStateKey, 'completed')
@@ -478,7 +484,7 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
     locale, accountEmail: session?.user.email,
     onSettings: () => openSettings('preferences'), onAccount: () => openSettings('account'),
   }
-  const estimates = recent.filter(record => record.type === estimateSchema.type_name)
+  const estimates = recent.filter(record => record.type === estimateSchema.type_name && usableTrade(record.type, record.fields, record.review))
   const boardTypes: BoardType[] = [
     { key: workOrderSchema.type_name, name: t.workOrder, fields: workOrderSchema.fields },
     { key: estimateSchema.type_name, name: t.estimate, fields: estimateSchema.fields },
@@ -520,7 +526,7 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
             return <RevisionPanel key={message.id} record={record} accountId={accountId}
               synced={!!cellSync.state.exists} locale={locale} records={visibleRecords} onSaved={onRevisionSaved}>
               {onEdit => record.type === customDocumentType ? <CustomDocumentCard record={record} onEdit={onEdit} />
-                : <StoredDocumentCard {...cardProps} onEdit={onEdit} />}
+                : <><StoredDocumentCard {...cardProps} onEdit={onEdit} /><SavedTradeSources type={record.type} fields={record.fields} review={record.review} locale={locale} /></>}
             </RevisionPanel>
           }
           const issues = validate(draftSchemas[message.draftType].fields, draftFields(message))
@@ -530,9 +536,45 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
             estimates={estimates} onEstimate={estimate => updateDraft({ ...message, estimate, referenceFailed: false })}
             onCancel={() => setMessages(items => items.filter(item => item.id !== message.id))}
             onAnswer={(name, value) => updateDraft({ ...message, fields: { ...message.fields, [name]: value } })} />
+          const kind = draftSchemas[message.draftType].type_name
+          const editReviewField = (field: string, value: unknown) => {
+            const fields = { ...message.fields }
+            if (value === '') delete fields[field]
+            else fields[field] = value
+            updateDraft({ ...message, fields, failed: false, saveIssue: undefined })
+          }
+          const tradeLabels = {
+            ko: { tax: '소비세 (JPY)', anchor: '예상 거래의 견적', original: '재발행 원청구', reason: '분할·재발행 사유', select: '선택' },
+            en: { tax: 'Consumption tax (JPY)', anchor: 'Estimate for the intended trade', original: 'Invoice being reissued',
+              reason: 'Reason for split or reissue', select: 'Choose' },
+            ja: { tax: '消費税（JPY）', anchor: '対象取引の見積書', original: '再発行元の請求書',
+              reason: '分割・再発行の理由', select: '選択' },
+          }[locale]
           return <div key={message.id} className="message assistant">
-            <p role="status">{message.failed ? workCopy.saveError : workCopy.saving}</p>
-            {message.failed && <Button type="button" onClick={() => updateDraft({ ...message, failed: false })}>{workCopy.retry}</Button>}
+            {tradeType(kind) && <label>{tradeLabels.tax}<input type="number" min="0" step="1"
+              value={typeof message.fields.소비세 === 'number' ? message.fields.소비세 : ''}
+              onChange={event => editReviewField('소비세', event.currentTarget.value ? event.currentTarget.valueAsNumber : '')} /></label>}
+            {kind === invoiceSchema.type_name && <>
+              <p>{t.estimate} · {message.estimate ? String(message.estimate.fields.건명) + ' · ' + message.estimate.id : ''}</p>
+              <label>{tradeLabels.anchor}<select value={String(message.fields.거래근거 ?? '')}
+                onChange={event => editReviewField('거래근거', event.target.value)}>
+                <option value="">{tradeLabels.select}</option>
+                {estimates.map(item => <option key={item.id} value={estimateReference(item)}>{String(item.fields.건명)} · {item.id}</option>)}
+              </select></label>
+              <label>{tradeLabels.original}<select value={String(message.fields.원청구 ?? '')}
+                onChange={event => editReviewField('원청구', event.target.value)}>
+                <option value="">{tradeLabels.select}</option>
+                {recent.filter(item => item.type === invoiceSchema.type_name && item.review && item.fields.상태 !== '작성중')
+                  .map(item => <option key={item.id} value={estimateReference(item)}>{String(item.fields.건명)} · {item.id}</option>)}
+              </select></label>
+              <label>{tradeLabels.reason}<input value={String(message.fields.연결사유 ?? '')}
+                onChange={event => editReviewField('연결사유', event.target.value)} /></label>
+            </>}
+            <TradeReviewForm key={JSON.stringify(draftFields(message))} type={kind} fields={draftFields(message)}
+              candidate={{ evidence: {} }} locale={locale} onConfirm={(evidence, selected, individual) =>
+                void saveDraft(message, evidence, selected, individual)} />
+            <Button type="button" onClick={() => setMessages(items => items.filter(item => item.id !== message.id))}>{t.close}</Button>
+            <p role="status">{message.failed ? [workCopy.saveError, message.saveIssue].filter(Boolean).join(' · ') : pendingSaves.current.has(message.id) ? workCopy.saving : ''}</p>
           </div>
         })}
           {guide && <WorkOrderGuide step={guide.step} t={guideLabels[locale]} onStart={startGuide}
@@ -598,7 +640,7 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
           <AccountSettings session={session} locale={locale} focusOnOpen={settingsSection === 'account'} onSignedIn={onSignedIn} />
           {accountId && cellSync.state.exists && <CellTokens accountId={accountId} locale={locale} />}
         </>}
-        <CellTransfer accountId={accountId} locale={locale}
+        <CellTransfer accountId={accountId} locale={locale} onRestore={cellSync.restoreArchive}
           onPrepare={async () => !accountId || (!navigator.onLine && cellSync.state.exists === false)
             || await cellSync.refreshForTransfer() === true}
           onImported={records => { applySyncedDocuments(records); cellSync.sync() }} />

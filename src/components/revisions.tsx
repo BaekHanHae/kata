@@ -1,3 +1,5 @@
+import { TradeReviewForm } from './trade-review'
+import { tradeType, type EvidenceBook } from '../core/trade-review'
 import { useEffect, useState, type ReactNode } from 'react'
 import { Button } from './ui/button'
 import { fetchRevisionHistory } from '../core/cell-sync'
@@ -156,7 +158,7 @@ export function RevisionPanel({ record, accountId, synced, locale, records, onSa
   const requiresReason = field ? isImportant(field) : changes.some(change => isImportant(change.field))
   const refTargets = records.filter(target => target.id !== record.id && target.id !== localSeedId
     && (!['근거견적', '개정원본'].includes(field?.name ?? '') || target.type === '견적서'))
-  async function save() {
+  async function save(approval?: { evidence: EvidenceBook; selected: string[]; individual: string[] }) {
     setError('')
     if (busy || !mergeReady) return
     const issues = validate(fields, editableValues(record.type, candidate))
@@ -169,7 +171,8 @@ export function RevisionPanel({ record, accountId, synced, locale, records, onSa
     if (requiresReason && !reason) { setError(t.reason); return }
     setBusy(true)
     try {
-      onSaved(await saveRevision(record, candidate, requiresReason ? reason : undefined, accountId, merge?.id))
+      onSaved(await saveRevision(record, candidate, requiresReason ? reason : undefined, accountId, merge?.id,
+        approval && { candidate: { evidence: approval.evidence }, selected: approval.selected, individual: approval.individual }))
       clear()
     } catch (e) { setError(e instanceof Error && e.message === 'locked' ? t.locked : t.failed) }
     finally { setBusy(false) }
@@ -185,7 +188,7 @@ export function RevisionPanel({ record, accountId, synced, locale, records, onSa
   return <div className="revision-panel">
     {children(edit)}
     {fields.length > 0 && <div className="revision-controls">
-      {(field || restore || merge) && <form className="revision-editor" noValidate onSubmit={event => { event.preventDefault(); void save() }}>
+      {(field || restore || merge) && <form className="revision-editor" noValidate onSubmit={event => { event.preventDefault(); if (!tradeType(record.type)) void save() }}>
         <h4>{field ? `${t.edit} · ${field.name}` : merge ? t.merge : t.restore}</h4>
         {disabled ? <p role="alert">{t.locked}</p> : <>
           {field && <><p>{displayRevisionValue(editable)}</p><FieldControl field={field} value={value} records={refTargets} onChange={setValue} t={t} /></>}
@@ -202,10 +205,14 @@ export function RevisionPanel({ record, accountId, synced, locale, records, onSa
               aria-pressed={reason === code} onClick={() => setReason(code)}>{t.reasons[index]}</Button>)}
           </div></fieldset>}
           {error && <p role="alert">{error}</p>}
-          <Button type="submit" disabled={busy || !mergeReady}>{t.save}</Button>
+          {!tradeType(record.type) && <Button type="submit" disabled={busy || !mergeReady}>{t.save}</Button>}
         </>}
         <Button type="button" variant="ghost" onClick={clear}>{t.cancel}</Button>
       </form>}
+      {(field || restore || merge) && tradeType(record.type) && !disabled && <TradeReviewForm
+        key={JSON.stringify(candidate)} type={record.type} fields={candidate} candidate={{ evidence: {} }}
+        previous={record.review} locale={locale} busy={busy} onConfirm={(evidence, selected, individual) =>
+          void save({ evidence, selected, individual })} />}
       <details onToggle={event => setHistoryOpen(event.currentTarget.open)}>
         <summary>{t.history}</summary>
         {historyOpen && <>

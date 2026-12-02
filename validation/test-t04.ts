@@ -1,0 +1,333 @@
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { DatabaseSync } from 'node:sqlite'
+import { test } from 'node:test'
+import 'fake-indexeddb/auto'
+import { confirmDraft, listDrafts, listImportFailures, parseCandidate, proposeDraft, recordImportFailure } from '../server/cell-drafts'
+import { findDocument, pullDocuments, pullRevisions, pushDocuments, restoreDocuments, readTypedDocuments } from '../server/cell-documents'
+import { openCell, initializeCell } from '../server/cell-storage'
+import { createCellArchive } from '../src/core/cell-archive'
+import {
+  cacheDocuments, confirmRevisions, getDocument, importCellArchive, listDocuments, matchEstimate,
+  pendingRevisions, saveDocument, saveRevision, searchDocuments, type DocumentRecord,
+} from '../src/core/store'
+import {
+  buildReview, confirmedTrade, provenance, reviewVersion, tradeValues, type Candidate, type Evidence, type EvidenceBook,
+} from '../src/core/trade-review'
+import { stable } from '../src/core/trade-review'
+import { previousTradeSchemas, type Candidates } from '../src/core/validator'
+import { dependencyOrder, type CloudDocument } from '../src/core/sync-documents'
+
+const time = '2026-01-02T00:00:00.000Z'
+const hash = 'c'.repeat(64)
+const submitter = { tokenId: 'token-1', name: 'Synthetic agent' }
+const actor = 'reviewer'
+const quote = { 건명: 'Harness trade', 거래처: 'Test buyer', 담당: '担当', 유효기한: '2026-01-20',
+  상태: '승인', 항목: [{ 품목: 'Part', 수량: 2, 단가: 500 }], 소비세: 100 }
+const invoice = (id: string) => ({
+  건명: 'Harness invoice', 거래처: quote.거래처, 담당: quote.담당,
+  청구일: '2026-01-02', 입금기한: '2026-01-25', 상태: '발행됨', 항목: quote.항목, 소비세: 100,
+  근거견적: 'doc:' + id, 거래근거: 'doc:' + id,
+})
+const account = () => 'fixture-' + crypto.randomUUID()
+const query = { words: '', conditions: [] }
+
+function claim(id: string, value: unknown, overrides: Partial<Evidence['source']> = {}): Evidence {
+  return { id, value, source: {
+    kind: 'file', original: 'fixture-' + id, version: createHash('sha256').update(id).digest('hex'), position: 'Sheet!A1',
+    observedAt: time, recordedAt: time, actor: { kind: 'plugin', id: 'conversion-fixture' },
+    observation: { id, controller: 'owner-' + id, path: 'ingest-' + id }, ...overrides,
+  } }
+}
+
+function sources(type: string, fields: Candidates, scope = crypto.randomUUID().slice(0, 8)): EvidenceBook {
+  return Object.fromEntries(Object.entries(tradeValues(type, fields)).map(([key, value]) => [
+    key, ['소계', '합계'].includes(key) ? [claim(scope + key + '-a', value), claim(scope + key + '-b', value)]
+      : [claim(scope + key + '-a', value)],
+  ]))
+}
+
+function approved(type: string, fields: Candidates, evidence = sources(type, fields), id = crypto.randomUUID()) {
+  return { id, candidate: { evidence }, selected: Object.keys(tradeValues(type, fields)), individual: [] }
+}
+
+async function reviewed(type: string, fields: Candidates, id = crypto.randomUUID()): Promise<CloudDocument> {
+  const approval = approved(type, fields)
+  return { id, type, fields, created_at: time, updated_at: time, typeVersion: 2,
+    review: buildReview(type, fields, approval.candidate, approval.selected, [], actor, time, await reviewVersion(fields)) }
+}
+
+function localToCloud({ id, type, fields, createdAt, updatedAt, review, typeVersion }: DocumentRecord): CloudDocument {
+  return { id, type, fields, created_at: createdAt, updated_at: updatedAt, review, typeVersion }
+}
+
+function cloudToLocal({ id, type, fields, created_at, updated_at, review, typeVersion }: CloudDocument): DocumentRecord {
+  return { id, type, fields, createdAt: created_at, updatedAt: updated_at, review, typeVersion }
+}
+
+async function isolatedCell() {
+  const db = new DatabaseSync(':memory:')
+  let fail = false
+  const cell = openCell({ LOCAL_CELLS_DB: {
+    prepare(sql) { return { bind: (...params: string[]) => ({ sql, params }) } as never },
+    async batch(raw) {
+      db.exec('BEGIN')
+      try {
+        const rows = (raw as unknown as { sql: string; params: string[] }[]).map(({ sql, params }) => {
+          if (fail && /INSERT INTO .*_relations/.test(sql)) { fail = false; throw new Error('fixture interruption') }
+          const statement = db.prepare(sql)
+          if (/^\s*SELECT\b|\bRETURNING\b/i.test(sql)) return { success: true, results: statement.all(...params) }
+          return { success: true, meta: { changes: Number(statement.run(...params).changes) } }
+        })
+        db.exec('COMMIT')
+        return rows
+      } catch (error) { db.exec('ROLLBACK'); throw error }
+    },
+  } }, 'local_' + 'f'.repeat(48))
+  await initializeCell(cell)
+  return { cell, interrupt: () => { fail = true } }
+}
+
+test('R1 confirmed invoice reopens with item, tax, and calculation evidence; legacy stays unknown', async () => {
+  const owner = account()
+  const saved = await saveDocument('estimate', quote, owner, approved('견적서', quote))
+  const fields = invoice(saved.id)
+  const candidate = approved('청구서', fields)
+  const missing = { ...candidate.candidate.evidence }
+  delete missing.거래처
+  await assert.rejects(saveDocument('invoice', fields, owner, { ...candidate, candidate: { evidence: missing } }), /unconfirmed-fields/)
+  const cellClaim = claim('cell-quote-claim', fields.항목[0].수량, {
+    kind: 'cell', original: saved.id, version: 'base', position: '항목.0.수량',
+    observation: saved.review!.fields['항목.0.수량'].evidence[0].source.observation,
+  })
+  candidate.candidate.evidence['항목.0.수량'] = [cellClaim]
+  const result = await saveDocument('invoice', fields, owner, candidate)
+  const reopened = await getDocument(result.id, owner)
+  assert.equal(reopened?.review?.fields.합계.value, '1100')
+  assert.equal(reopened?.review?.fields.소비세.value, 100)
+  assert.equal(reopened?.review?.fields['항목.0.수량'].evidence[0].source.original, saved.id)
+  assert.ok(reopened?.review?.fields.합계.evidence.some(item =>
+    item.source.kind === 'calculation' && item.source.inputs?.includes('소비세')))
+  await assert.rejects(saveDocument('invoice', fields, owner, { ...candidate, id: crypto.randomUUID(),
+    candidate: { evidence: { ...candidate.candidate.evidence, '항목.0.수량': [
+      { ...cellClaim, source: { ...cellClaim.source, version: 'missing-revision' } },
+    ] } } }), /evidence-reference/)
+  const { 소비세: _tax, ...legacy } = quote
+  const archive = { format: 'kata-cell', version: 1, types: [previousTradeSchemas[0]], relations: [],
+    documents: [{ id: 'legacy', type: '견적서', typeVersion: 1, fields: legacy, createdAt: time, updatedAt: time }] }
+  assert.equal((await importCellArchive(JSON.stringify(archive), owner)).verified, true)
+  assert.equal((await getDocument('legacy', owner))?.review, undefined)
+  assert.ok((await searchDocuments(query, owner)).documents.every(doc => doc.id !== 'legacy'))
+})
+
+test('R2 independent claims, copies, unknown lineage, cycles, duplicates, and independent disagreement', () => {
+  const value = { 합계: '1100' }
+  const a = claim('a', '1100')
+  const b = claim('b', '1100')
+  assert.equal(provenance(value, { 합계: [a, b] })[0].issue, undefined)
+  const copy = claim('copy', '1100', { parents: ['a'] })
+  assert.equal(provenance(value, { 합계: [a, copy] })[0].issue, 'independent-sources-required')
+  const sameBytes = claim('same-bytes', '1100', { version: a.source.version })
+  assert.equal(provenance(value, { 합계: [a, sameBytes] })[0].issue, 'independent-sources-required')
+  const sameController = claim('same-controller', '1100', { observation: { id: 'c', controller: 'owner-a', path: 'unique' } })
+  assert.equal(provenance(value, { 합계: [a, sameController] })[0].issue, 'independent-sources-required')
+  assert.equal(provenance(value, { 합계: [a, claim('missing', '1100', { observation: undefined })] })[0].issue, 'unknown-lineage')
+  assert.equal(provenance(value, { 합계: [copy, claim('a', '1100', { parents: ['copy'] })] })[0].issue, 'cyclic-lineage')
+  assert.equal(provenance(value, { 합계: [a, a] })[0].issue, 'duplicate-evidence')
+  assert.equal(provenance(value, { 합계: [a, claim('b', '1110')] })[0].issue, 'conflicting-values')
+  assert.equal(provenance({ 합계: '1110' }, { 합계: [claim('a', '1110'), claim('b', '1110')] })[0].issue, undefined)
+})
+
+test('R3 same buyer different quote is rejected locally and in D1; valid independent trade continues', async () => {
+  const { cell } = await isolatedCell()
+  const owner = account()
+  const q1 = await saveDocument('estimate', quote, owner, approved('견적서', quote))
+  const q2 = await saveDocument('estimate', quote, owner, approved('견적서', quote))
+  const good = invoice(q1.id)
+  const bad = { ...good, 근거견적: 'doc:' + q2.id }
+  await assert.rejects(saveDocument('invoice', bad, owner, approved('청구서', bad)), /different-trade/)
+  assert.deepEqual((await pushDocuments(cell, [localToCloud(q1), localToCloud(q2), await reviewed('청구서', bad),
+    await reviewed('청구서', good)])).map(result => result.status), ['inserted', 'inserted', 'rejected', 'inserted'])
+  const original = await saveDocument('invoice', good, owner, approved('청구서', good))
+  const replacement = { ...good, 원청구: 'doc:' + original.id, 연결사유: 'fixture reissue' }
+  assert.ok(await saveDocument('invoice', replacement, owner, approved('청구서', replacement)))
+  const cancel = await saveRevision(original, { ...original.fields, 상태: '취소' }, 'request', owner)
+  assert.equal(cancel.fields.상태, '취소')
+  assert.equal((await getDocument(original.id, owner))?.fields.상태, '발행됨')
+})
+
+test('R4 conversion contract, failed import listing, and new converter version connected to first failure', async () => {
+  const { cell } = await isolatedCell()
+  const id = crypto.randomUUID()
+  const fail = { id, file: 'local-fixture.xlsx', hash, converter: 'fixture-converter', version: '1',
+    stage: 'extract', reason: 'mapped cell empty' }
+  assert.equal(await recordImportFailure(cell, fail, submitter), id)
+  assert.equal(await recordImportFailure(cell, fail, submitter), id)
+  assert.equal((await listImportFailures(cell)).length, 1)
+  assert.deepEqual(await listDrafts(cell), [])
+  const attempt = crypto.randomUUID()
+  const evidence = sources('견적서', quote)
+  const candidate: Candidate = { evidence, conversion: {
+    attempt, file: fail.file, hash, converter: fail.converter, version: '2', firstFailure: id,
+    locations: Object.fromEntries(Object.keys(evidence).map(key => [key, { sheet: 'Sheet', cells: 'A1' }])),
+  } }
+  for (const list of Object.values(evidence)) Object.assign(list[0].source, { original: fail.file, version: fail.hash })
+  assert.equal(parseCandidate({ evidence }, '견적서', quote, true), undefined)
+  assert.ok(parseCandidate(candidate, '견적서', quote, true))
+  await proposeDraft(cell, '견적서', quote, submitter, candidate)
+  const [draft] = await listDrafts(cell)
+  assert.equal(draft.candidate.conversion?.firstFailure, id)
+  const result = await confirmDraft(cell, draft.id, actor, draft.version, Object.keys(evidence), [])
+  assert.equal(result.outcome, 'confirmed')
+  assert.equal((await findDocument(cell, draft.id))?.review?.conversion?.version, '2')
+  assert.equal((await findDocument(cell, draft.id))?.review?.conversion?.firstFailure, id)
+})
+
+test('R5 stale version and confusable candidate stay pending; only changed values require new confirmation', async () => {
+  const { cell } = await isolatedCell()
+  const wrong = { ...quote, 거래처: '0saka' }
+  const id = await proposeDraft(cell, '견적서', wrong, submitter, { evidence: sources('견적서', quote) })
+  const [draft] = await listDrafts(cell)
+  assert.equal((await confirmDraft(cell, id, actor, 'stale', [], [])).reason, 'stale-confirmation')
+  assert.equal((await confirmDraft(cell, id, actor, draft.version, Object.keys(tradeValues('견적서', wrong)), [])).reason,
+    'unconfirmed-fields')
+  assert.equal((await readTypedDocuments(cell, '견적서', id)).document, null)
+  const owner = account()
+  await assert.rejects(saveDocument('estimate', quote, owner), /unconfirmed/)
+  const q = await saveDocument('estimate', quote, owner, approved('견적서', quote))
+  const working = { ...quote, 상태: '작성중' }
+  await saveDocument('estimate', working, owner, approved('견적서', working))
+  assert.equal(matchEstimate(await listDocuments(owner), 'Harness trade')?.id, q.id)
+  const changed = { ...quote, 거래처: 'Confirmed replacement' }
+  const automatic = await saveRevision(q, changed, undefined, owner, undefined, {
+    candidate: { evidence: {} }, selected: ['거래처'], individual: ['거래처'],
+  })
+  assert.equal(automatic.review?.fields.합계.at, q.review?.fields.합계.at)
+  assert.equal(automatic.review?.fields.거래처.value, changed.거래처)
+  assert.equal((await getDocument(q.id, owner))?.fields.거래처, quote.거래처)
+  assert.equal((await searchDocuments({ ...query, words: changed.거래처 }, owner)).documents.length, 0)
+  await confirmRevisions(await pendingRevisions(owner), owner)
+  assert.equal((await getDocument(q.id, owner))?.fields.거래처, changed.거래처)
+  assert.equal((await searchDocuments({ ...query, words: changed.거래처 }, owner)).documents.length, 1)
+})
+
+test('R6 D1 transaction interruption rolls back promotion, and identical backup restores to a blank local cell', async () => {
+  const { cell, interrupt } = await isolatedCell()
+  const q = await reviewed('견적서', quote)
+  assert.equal((await pushDocuments(cell, [q]))[0].status, 'inserted')
+  assert.equal((await pushDocuments(cell, [q]))[0].status, 'skipped')
+  assert.equal((await pushDocuments(cell, [{ ...q, fields: { ...q.fields, 메모: 'different' } }]))[0].status, 'conflict')
+  const fields = invoice(q.id)
+  const evidence = sources('청구서', fields)
+  const id = crypto.randomUUID()
+  await proposeDraft(cell, '청구서', fields, submitter, { evidence }, id)
+  assert.equal(await proposeDraft(cell, '청구서', fields, submitter, { evidence }, id), id)
+  await assert.rejects(proposeDraft(cell, '청구서', { ...fields, 메모: 'different' }, submitter, { evidence }, id), /conflict/)
+  const [draft] = await listDrafts(cell)
+  interrupt()
+  await assert.rejects(confirmDraft(cell, id, actor, draft.version, Object.keys(evidence), []), /interruption/)
+  assert.equal(await findDocument(cell, id), undefined)
+  assert.equal((await listDrafts(cell)).length, 1)
+  const result = await confirmDraft(cell, id, actor, draft.version, Object.keys(evidence), [])
+  assert.equal(result.outcome, 'confirmed')
+  assert.equal((await confirmDraft(cell, id, actor, draft.version, Object.keys(evidence), [])).outcome, 'confirmed')
+  if (!result.document) throw new Error('Invoice was not stored')
+  const records = [q, result.document].map(cloudToLocal)
+  const owner = account()
+  await cacheDocuments(owner, records)
+  await saveRevision(records[1], { ...fields, 메모: 'Retained revision' }, undefined, owner)
+  const backup = createCellArchive(await listDocuments(owner))
+  const empty = account()
+  const restored = await importCellArchive(JSON.stringify(backup), empty)
+  assert.deepEqual(restored.failures, [])
+  assert.equal(restored.verified, true)
+  assert.equal(restored.inserted.length, 3)
+  const replay = await importCellArchive(JSON.stringify(backup), empty)
+  assert.equal(replay.verified, true)
+  assert.equal(replay.inserted.length, 0)
+  const comparable = (archive: ReturnType<typeof createCellArchive>) =>
+    [archive.documents, archive.types, archive.relations].map(rows => rows.map(stable).sort())
+  assert.deepEqual(comparable(createCellArchive(await listDocuments(empty))), comparable(backup))
+  const destination = await isolatedCell()
+  const mirrored = await restoreDocuments(destination.cell, JSON.stringify(backup))
+  assert.equal(mirrored.verified, true)
+  assert.deepEqual(mirrored.results.map(row => row.status), ['inserted', 'inserted', 'inserted'])
+  assert.deepEqual((await restoreDocuments(destination.cell, JSON.stringify(backup))).results.map(row => row.status),
+    ['skipped', 'skipped', 'skipped'])
+  const quoteOnly = await isolatedCell()
+  const ordered = dependencyOrder((await listDocuments(empty)).map(localToCloud))
+  const [sourceQuote, sourceInvoice, revision] = ordered
+  await pushDocuments(quoteOnly.cell, [sourceQuote, sourceInvoice])
+  quoteOnly.interrupt()
+  await assert.rejects(pushDocuments(quoteOnly.cell, [revision]), /interruption/)
+  assert.equal((await pullRevisions(quoteOnly.cell)).length, 0)
+  assert.equal((await pushDocuments(quoteOnly.cell, [revision]))[0].status, 'inserted')
+  assert.equal((await pushDocuments(quoteOnly.cell, [revision]))[0].status, 'skipped')
+  const restoredCloud = new Map([...await pullDocuments(destination.cell), ...await pullRevisions(destination.cell)]
+    .map(document => [document.id, cloudToLocal(document)]))
+  assert.deepEqual(comparable(createCellArchive([...restoredCloud.values()])), comparable(backup))
+  assert.ok(confirmedTrade('청구서', result.document.fields, result.document.review))
+})
+
+test('MCP proposal contract keeps an upload pending and reports failed attempts over the in-memory SDK transport', async () => {
+  const { Client } = await import('@modelcontextprotocol/sdk/client/index.js')
+  const { Server } = await import('@modelcontextprotocol/sdk/server/index.js')
+  const { InMemoryTransport } = await import('@modelcontextprotocol/sdk/inMemory.js')
+  const { addTools } = await import('../server/cell-mcp')
+  const { cell } = await isolatedCell()
+  const server = new Server({ name: 't04-fixture', version: '1' }, { capabilities: { tools: {} } })
+  addTools(server, cell, submitter)
+  const client = new Client({ name: 't04-test', version: '1' })
+  const [local, remote] = InMemoryTransport.createLinkedPair()
+  await server.connect(remote)
+  await client.connect(local)
+  try {
+    const tool = (name: string, args: Record<string, unknown>) => client.callTool({ name, arguments: args })
+    assert.ok((await client.listTools()).tools.some(item => item.name === 'record_import_failure'))
+    const fail = { id: crypto.randomUUID(), file: 'fixture.xlsx', hash, stage: 'extract', reason: 'missing input',
+      converter: 'fixture', version: '1' }
+    assert.equal((await tool('record_import_failure', fail)).structuredContent?.id, fail.id)
+    const invalid = await tool('estimate_propose', { fields: quote, input: 'plugin' }).catch(() => undefined)
+    assert.ok(!invalid || invalid.isError)
+    const proposalId = crypto.randomUUID()
+    assert.equal((await tool('estimate_propose', { fields: quote, proposalId })).structuredContent?.draftId, proposalId)
+    assert.equal((await tool('estimate_read', { id: proposalId })).structuredContent?.document, null)
+    assert.equal((await listDrafts(cell)).length, 1)
+    assert.equal((await listImportFailures(cell)).length, 1)
+  } finally { await client.close(); await server.close() }
+})
+
+test('Existing rule-based inputs and local work-order indexing still run after review', async () => {
+  const { ruleBasedCodec } = await import('../src/core/codec')
+  const { extractEstimate } = await import('../src/core/estimate-codec')
+  const { firstExample } = await import('../src/core/work-order-examples')
+  const { workOrderSchema, validate } = await import('../src/core/validator')
+  const fields = ruleBasedCodec.extract(firstExample, 2026)
+  assert.deepEqual(validate(workOrderSchema.fields, fields), [])
+  assert.equal(typeof extractEstimate('견적 항목: 부품 2개 × 500엔', 2026), 'object')
+  const record = await saveDocument('workOrder', fields, undefined, { candidate: { evidence: {} }, selected: [], individual: [] })
+  assert.ok((await searchDocuments(query)).documents.some(row => row.id === record.id))
+})
+
+test('Review disclosure displays legacy unknown and confirmed amount evidence', async () => {
+  const { createElement } = await import('react')
+  const { renderToStaticMarkup } = await import('react-dom/server')
+  const { SavedTradeSources } = await import('../src/components/trade-review')
+  const document = await reviewed('청구서', invoice('quote'))
+  const props = { type: document.type, fields: document.fields, locale: 'ko' as const }
+  const confirmed = renderToStaticMarkup(createElement(SavedTradeSources, { ...props, review: document.review }))
+  assert.match(confirmed, /합계.*1100/)
+  assert.match(confirmed, /kata-jpy-items/)
+  assert.match(renderToStaticMarkup(createElement(SavedTradeSources, props)), /미상/)
+})
+
+test('Version-1 backup is restored as unknown and cannot supply a new confirmed invoice', async () => {
+  const { cell } = await isolatedCell()
+  const { 소비세: _tax, ...legacy } = quote
+  const archive = { format: 'kata-cell', version: 1, types: [previousTradeSchemas[0]], relations: [],
+    documents: [{ id: 'legacy-quote', type: '견적서', typeVersion: 1, fields: legacy, createdAt: time, updatedAt: time }] }
+  assert.equal((await restoreDocuments(cell, JSON.stringify(archive))).verified, true)
+  assert.equal((await findDocument(cell, 'legacy-quote'))?.review, undefined)
+  assert.equal((await readTypedDocuments(cell, '견적서', 'legacy-quote')).document, null)
+  assert.equal((await pushDocuments(cell, [await reviewed('청구서', invoice('legacy-quote'))]))[0].reason, 'estimate-unconfirmed')
+})

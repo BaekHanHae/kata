@@ -48,3 +48,11 @@ export const formatYen = {
     return yen.format(rounded === 0n ? -0 : -rounded)
   },
 }
+
+export function compareYen(left: string, right: string) {
+  const a = decimal(left)
+  const b = decimal(right)
+  const scale = Math.max(a.scale, b.scale)
+  const difference = a.coefficient * 10n ** BigInt(scale - a.scale) - b.coefficient * 10n ** BigInt(scale - b.scale)
+  return difference < 0n ? -1 : difference > 0n ? 1 : 0
+}

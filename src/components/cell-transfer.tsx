@@ -49,13 +49,14 @@ const labels = {
 } as const
 
 type Notice = { status: 'working' | 'exported' | 'badFile' | 'invalid' | 'io' | 'sync' }
-  | { status: 'imported'; count: number; failures: ImportFailure[] }
+  | { status: 'imported'; count: number; verified: boolean; cloudVerified?: boolean; failures: ImportFailure[] }
 
-export function CellTransfer({ locale, accountId, onPrepare, onImported }: {
+export function CellTransfer({ locale, accountId, onPrepare, onImported, onRestore }: {
   locale: keyof typeof labels
   accountId?: string
   onPrepare: () => Promise<boolean>
   onImported: (records: DocumentRecord[]) => void
+  onRestore: (text: string) => Promise<boolean | undefined>
 }) {
   const t = labels[locale]
   const id = useId()
@@ -100,10 +101,12 @@ export function CellTransfer({ locale, accountId, onPrepare, onImported }: {
       return
     }
     void transfer(async () => {
-      const { inserted, failures } = await importCellArchive(await file.text(), accountId)
+      const text = await file.text()
+      const { inserted, failures, verified } = await importCellArchive(text, accountId)
+      const cloudVerified = verified ? await onRestore(text) : undefined
       form.reset()
-      if (inserted.length) onImported(inserted)
-      setNotice({ status: 'imported', count: inserted.length, failures })
+      if (inserted.length || cloudVerified) onImported(inserted)
+      setNotice({ status: 'imported', count: inserted.length, failures, verified, cloudVerified })
     })
   }
 
@@ -116,7 +119,11 @@ export function CellTransfer({ locale, accountId, onPrepare, onImported }: {
       <Button type="submit" disabled={active}>{t.upload}</Button>
     </form>
     <div role="status">
-      {notice?.status === 'imported' ? <p>{t.imported} {notice.count} · {t.failures} {notice.failures.length}</p>
+      {notice?.status === 'imported' ? <p>{t.imported} {notice.count} · {t.failures} {notice.failures.length} · {notice.verified
+          ? { ko: '로컬 복원 대조 완료', en: 'Local restore verified', ja: 'ローカル復元を照合済み' }[locale]
+          : { ko: '복원 불완전', en: 'Restore incomplete', ja: '復元未完了' }[locale]}
+          {notice.cloudVerified === true && <> · {{ ko: '서버 복원 대조 완료', en: 'Server restore verified', ja: 'サーバー復元を照合済み' }[locale]}</>}
+          {notice.cloudVerified === false && <> · {{ ko: '서버 복원 불완전', en: 'Server restore incomplete', ja: 'サーバー復元未完了' }[locale]}</>}</p>
         : notice && <p>{t[notice.status]}</p>}
     </div>
     {notice?.status === 'imported' && notice.failures.length > 0 && <ul className="archive-failures">

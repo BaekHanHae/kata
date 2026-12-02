@@ -12,10 +12,10 @@ type SyncState = {
   report?: Report
 }
 
-const toCloud = ({ id, type, fields, createdAt, updatedAt }: DocumentRecord): CloudDocument =>
-  ({ id, type, fields, created_at: createdAt, updated_at: updatedAt })
-const toLocal = ({ id, type, fields, created_at, updated_at }: CloudDocument): DocumentRecord =>
-  ({ id, type, fields, createdAt: created_at, updatedAt: updated_at })
+const toCloud = ({ id, type, fields, createdAt, updatedAt, review, typeVersion }: DocumentRecord): CloudDocument =>
+  ({ id, type, fields, created_at: createdAt, updated_at: updatedAt, review, typeVersion })
+const toLocal = ({ id, type, fields, created_at, updated_at, review, typeVersion }: CloudDocument): DocumentRecord =>
+  ({ id, type, fields, createdAt: created_at, updatedAt: updated_at, review, typeVersion })
 const syncable = (records: DocumentRecord[]) => records.filter(record => record.id !== localSeedId)
 
 async function request<T>(userId: string, signal: AbortSignal, path: string, body?: object): Promise<T> {
@@ -81,8 +81,11 @@ export function useCellSync(userId: string | undefined, onDocuments: (records: D
         }
         const conflicts = new Set(results.filter(result => result.status === 'conflict').map(result => result.id))
         const accepted = new Set(results.filter(result => result.status === 'inserted' || result.status === 'skipped').map(result => result.id))
-        await confirmRevisions(revisions.filter(record => accepted.has(record.id)
-          || indexed.get(record.id) === canonicalFields(toLocal(toCloud(record)))), userId)
+        const confirmed = revisions.filter(record => accepted.has(record.id)
+          || indexed.get(record.id) === canonicalFields(toLocal(toCloud(record))))
+        await confirmRevisions(confirmed, userId)
+        onDocuments(confirmed)
+        if (accepted.size) onDocuments(pending.filter(record => accepted.has(record.id)))
         if (conflicts.size) {
           const serverVersions = (await pull()).filter(record => conflicts.has(record.id))
           signal.throwIfAborted()
@@ -116,7 +119,17 @@ export function useCellSync(userId: string | undefined, onDocuments: (records: D
     }
   }, [run, userId])
 
-  return { state, start: () => run(true), sync: () => run(), refreshForTransfer: () => run(false, true) }
+  async function restoreArchive(text: string) {
+    const lifetime = controller.current
+    if (!userId || !lifetime || !state.exists) return undefined
+    const response = await fetch('/api/documents?archive=1', {
+      method: 'POST', signal: lifetime.signal, headers: { 'X-Kata-User': userId, 'Content-Type': 'application/json' },
+      body: text,
+    })
+    if (!response.ok) return false
+    return (await response.json() as { verified: boolean }).verified
+  }
+  return { state, start: () => run(true), sync: () => run(), refreshForTransfer: () => run(false, true), restoreArchive }
 }
 
 export async function fetchRevisionHistory(id: string, userId: string, signal: AbortSignal) {

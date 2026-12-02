@@ -1,34 +1,133 @@
 import { canonicalFields } from '../src/core/sync-documents'
+import {
+  buildReview, confirmedTrade, reviewVersion, tradeValues, validBook, validConversion,
+  type Candidate, type Conversion,
+} from '../src/core/trade-review'
 import type { Candidates } from '../src/core/validator'
-import { decode, insertDocument } from './cell-documents'
+import { decode, findDocument, insertDocument, isRecord } from './cell-documents'
 import { draftTableStatement, type CellDatabase } from './cell-storage'
 
-export type CellDraft = { id: string; type: string; fields: Candidates; source: string; created_at: string }
+type Submitter = { tokenId: string; name: string }
+export type CellDraft = { id: string; type: string; fields: Candidates; source: string; created_at: string
+  candidate: Candidate; version: string; tokenId?: string }
+export type ImportFailure = { id: string; file: string; hash: string; converter: string; version: string
+  stage: string; reason: string; firstFailure?: string; at: string }
+type Attempt = { id: string; token_id: string; payload: string; first_failure: string | null; failed: number }
+const object = (value: unknown) => isRecord(value) ? value : {}
+const idPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/
+const hashPattern = /^[a-f0-9]{64}$/i
 
-export async function proposeDraft(cell: CellDatabase, type: string, fields: Candidates, source: string) {
-  const id = crypto.randomUUID()
-  await cell.batch([
-    draftTableStatement(cell),
-    {
-      sql: `INSERT INTO ${cell.table('drafts')} (id, type, fields, source, created_at) VALUES (?, ?, ?, ?, ?)`,
-      params: [id, type, canonicalFields(fields), source, new Date().toISOString()],
-    },
-  ])
+function attemptTable(cell: CellDatabase) {
+  return { sql: `CREATE TABLE IF NOT EXISTS ${cell.table('import_attempts')} (
+    id TEXT PRIMARY KEY, token_id TEXT NOT NULL, payload TEXT NOT NULL, first_failure TEXT, failed INTEGER NOT NULL
+  )` }
+}
+
+async function findAttempt(cell: CellDatabase, id: string) {
+  const [row] = await cell.rows(`SELECT * FROM ${cell.table('import_attempts')} WHERE id = ?`, [id])
+  return row as Attempt | undefined
+}
+
+async function failureRoot(cell: CellDatabase, id: string | undefined, submitter: Submitter, file: string) {
+  if (!id) return null
+  const row = await findAttempt(cell, id)
+  if (!row || !row.failed || row.token_id !== submitter.tokenId || JSON.parse(row.payload).file !== file) {
+    throw new Error('Invalid first failure')
+  }
+  return row.first_failure || row.id
+}
+
+export async function recordImportFailure(cell: CellDatabase, value: unknown, submitter: Submitter) {
+  const { id, file, hash, converter, version, stage, reason, firstFailure } = object(value)
+  if (typeof id !== 'string' || !idPattern.test(id) || typeof hash !== 'string' || !hashPattern.test(hash)
+    || ![file, converter, version, stage, reason].every(entry => typeof entry === 'string' && entry.trim() && entry.length <= 2048)
+    || firstFailure !== undefined && typeof firstFailure !== 'string') throw new Error('Invalid import failure')
+  await cell.batch([attemptTable(cell)])
+  const root = await failureRoot(cell, firstFailure, submitter, String(file))
+  const data = { id, file, hash, converter, version, stage, reason, firstFailure: root ?? undefined }
+  const encoded = canonicalFields(data)
+  const [inserted] = await cell.batch([{
+    sql: `INSERT INTO ${cell.table('import_attempts')} (id, token_id, payload, first_failure, failed)
+      VALUES (?, ?, ?, ?, 1) ON CONFLICT(id) DO NOTHING RETURNING id`,
+    params: [id, submitter.tokenId, canonicalFields({ ...data, at: new Date().toISOString() }), root ?? ''],
+  }])
+  if (!inserted.results?.length) {
+    const prior = await findAttempt(cell, id)
+    if (!prior || prior.token_id !== submitter.tokenId || !prior.failed
+      || canonicalFields({ ...JSON.parse(prior.payload), at: undefined }) !== encoded) throw new Error('Attempt ID conflict')
+  }
+  return id
+}
+
+export async function listImportFailures(cell: CellDatabase): Promise<ImportFailure[]> {
+  await cell.batch([attemptTable(cell)])
+  const rows = await cell.rows(`SELECT payload FROM ${cell.table('import_attempts')} WHERE failed = 1 ORDER BY id`)
+  return rows.map(row => JSON.parse(String(row.payload)))
+}
+
+export function parseCandidate(value: unknown, type: string, fields: Candidates, plugin: boolean): Candidate | undefined {
+  if (value === undefined && !plugin) return { evidence: {} }
+  const input = object(value)
+  const { evidence, conversion } = input
+  if (Object.keys(input).some(key => key !== 'evidence' && key !== 'conversion') || !validBook(evidence) || plugin !== (conversion !== undefined)) return
+  if (!plugin) return { evidence }
+  const values = tradeValues(type, fields)
+  if (!Object.keys(values).length || !validConversion(conversion, values) || !idPattern.test(conversion.attempt)) return
+  for (const [key, field] of Object.entries(values)) {
+    if (field === null) continue
+    const place = conversion.locations[key]
+    if (!evidence[key]?.some(item => item.source.kind === 'file' && item.source.original === conversion.file
+      && item.source.version === conversion.hash && item.source.position === place.sheet + '!' + place.cells
+      && canonicalFields(item.value) === canonicalFields(field))) return
+  }
+  return { evidence, conversion }
+}
+
+export async function proposeDraft(cell: CellDatabase, type: string, fields: Candidates, submitter: Submitter,
+  candidate: Candidate = { evidence: {} }, id = candidate.conversion?.attempt ?? crypto.randomUUID()) {
+  if (!idPattern.test(id)) throw new Error('Invalid proposal ID')
+  const conversion = candidate.conversion
+  const at = new Date().toISOString()
+  await cell.batch([attemptTable(cell), draftTableStatement(cell)])
+  const root = await failureRoot(cell, conversion?.firstFailure, submitter, conversion?.file ?? '')
+  const normalized = conversion ? { ...candidate, conversion: { ...conversion, firstFailure: root ?? undefined } } : candidate
+  const encoded = canonicalFields({ fields, candidate: normalized, tokenId: submitter.tokenId })
+  const payload = canonicalFields({ type, encoded })
+  const attempts = cell.table('import_attempts')
+  const [, selected] = await cell.batch([{
+    sql: `INSERT INTO ${cell.table('drafts')} (id, type, fields, source, created_at)
+      SELECT ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM ${attempts} WHERE id = ?)
+      AND NOT EXISTS (SELECT 1 FROM ${cell.table('documents')} WHERE id = ?)
+      ON CONFLICT(id) DO NOTHING`,
+    params: [id, type, encoded, submitter.name, at, id, id],
+  }, {
+    sql: `INSERT INTO ${attempts} (id, token_id, payload, first_failure, failed)
+      SELECT ?, ?, ?, ?, 0 FROM ${cell.table('drafts')} WHERE id = ? AND fields = ?
+      ON CONFLICT(id) DO NOTHING RETURNING id`,
+    params: [id, submitter.tokenId, payload, root ?? '', id, encoded],
+  }])
+  if (!selected.results?.length) {
+    const prior = await findAttempt(cell, id)
+    if (!prior || prior.failed || prior.payload !== payload || prior.token_id !== submitter.tokenId) throw new Error('Proposal ID conflict')
+  }
   return id
 }
 
 export async function listDrafts(cell: CellDatabase) {
-  const [, list] = await cell.batch([
+  const [, result] = await cell.batch([
     draftTableStatement(cell),
-    { sql: `SELECT id, type, fields, source, created_at FROM ${cell.table('drafts')} ORDER BY created_at DESC, id DESC` },
+    { sql: `SELECT * FROM ${cell.table('drafts')} ORDER BY created_at DESC, id DESC` },
   ])
-  return (list.results ?? []).map(parseDraft)
+  return Promise.all((result.results ?? []).map(parseDraft))
 }
 
-function parseDraft(row: Record<string, unknown>): CellDraft {
+async function parseDraft(row: Record<string, unknown>): Promise<CellDraft> {
+  const parsed = JSON.parse(String(row.fields))
   return {
-    id: String(row.id), type: String(row.type), fields: JSON.parse(String(row.fields)),
+    id: String(row.id), type: String(row.type), fields: parsed.fields ?? parsed,
     source: String(row.source), created_at: String(row.created_at),
+    candidate: parsed.candidate ?? { evidence: {} }, tokenId: parsed.tokenId,
+    version: await reviewVersion([row.type, parsed]),
   }
 }
 
@@ -40,19 +139,42 @@ export async function discardDraft(cell: CellDatabase, id: string) {
   return !!deleted.meta?.changes
 }
 
-export async function confirmDraft(cell: CellDatabase, id: string) {
+export async function confirmDraft(cell: CellDatabase, id: string, actor: string, version: string,
+  selected: string[], individual: string[], additional?: unknown) {
   const [, result] = await cell.batch([
     draftTableStatement(cell),
     { sql: `SELECT * FROM ${cell.table('drafts')} WHERE id = ?`, params: [id] },
   ])
   const row = result.results?.[0]
-  if (!row) return { outcome: 'missing' as const }
-  const draft = parseDraft(row)
+  const request = await reviewVersion([[...new Set(selected)].sort(), [...new Set(individual)].sort(), additional ?? {}])
+  if (!row) {
+    const existing = await findDocument(cell, id)
+    if (existing?.review?.draftApproval?.version === version && existing.review.draftApproval.actor === actor
+      && existing.review.draftApproval.request === request) {
+      return { outcome: 'confirmed' as const, document: existing }
+    }
+    return { outcome: 'missing' as const }
+  }
+  const draft = await parseDraft(row)
+  if (draft.version !== version) return { outcome: 'invalid' as const, reason: 'stale-confirmation' }
+  if (additional !== undefined && !validBook(additional)) return { outcome: 'invalid' as const, reason: 'invalid-evidence' }
+  const evidence = { ...draft.candidate.evidence }
+  for (const [key, list] of Object.entries(additional ?? {})) {
+    Object.defineProperty(evidence, key, { value: [...(Object.hasOwn(evidence, key) ? evidence[key] : []), ...list],
+      enumerable: true, configurable: true })
+  }
+  const at = new Date().toISOString()
+  const review = buildReview(draft.type, draft.fields, { ...draft.candidate, evidence },
+    selected.filter(key => evidence[key]?.length || individual.includes(key)), individual,
+    actor, at, await reviewVersion(draft.fields))
+  review.draftApproval = { version, request, actor, at }
+  if (draft.tokenId) review.submitted = { tokenId: draft.tokenId, name: draft.source }
+  if (!confirmedTrade(draft.type, draft.fields, review)) return { outcome: 'invalid' as const, reason: 'unconfirmed-fields' }
   const document = decode({
-    id, type: draft.type, fields: draft.fields, created_at: draft.created_at, updated_at: new Date().toISOString(),
+    id, type: draft.type, fields: draft.fields, created_at: draft.created_at, updated_at: at, review,
   })
   if (typeof document === 'string') return { outcome: 'invalid' as const, reason: document }
-  const inserted = await insertDocument(cell, document, true)
+  const inserted = await insertDocument(cell, document, String(row.fields))
   return inserted.status === 'inserted' ? { outcome: 'confirmed' as const, document }
     : { outcome: 'invalid' as const, reason: inserted.reason ?? 'Draft is no longer pending' }
 }

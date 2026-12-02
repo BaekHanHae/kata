@@ -1,3 +1,4 @@
+import { cellEvidence, stable as canonicalFields, type Review } from './trade-review'
 import type { DocumentRecord } from './store'
 import { customDocumentDetails, customDocumentType } from './custom-type'
 import { revisionData, revisionType, storageSchemas } from './revision'
@@ -11,6 +12,8 @@ export type CloudDocument = {
   fields: DocumentRecord['fields']
   created_at: string
   updated_at: string
+  review?: Review
+  typeVersion?: number
 }
 export type PushResult = {
   id: string | null
@@ -50,14 +53,22 @@ export function replaceDocumentRef(type: string, fields: DocumentRecord['fields'
   }
 }
 
-export function dependencyOrder<T extends Pick<DocumentRecord, 'id' | 'type' | 'fields'>>(documents: T[]) {
+export function recordRefs(type: string, fields: DocumentRecord['fields'], review?: Review) {
+  return documentRefs(type, fields).concat(cellEvidence(review).flatMap(({ field, index, evidence }) => {
+    const prefix = 'evidence:' + field + ':' + index
+    return [{ field: prefix + ':document', to: evidence.source.original },
+      ...(evidence.source.version === 'base' ? [] : [{ field: prefix + ':revision', to: evidence.source.version }])]
+  }))
+}
+
+export function dependencyOrder<T extends Pick<DocumentRecord, 'id' | 'type' | 'fields' | 'review'>>(documents: T[]) {
   const remaining = new Map(documents.map(doc => [doc.id, doc]))
   const ordered: T[] = []
   const visited = new Set<T>()
   const visit = (doc: T) => {
     if (visited.has(doc)) return
     visited.add(doc)
-    for (const { to } of documentRefs(doc.type, doc.fields)) {
+    for (const { to } of recordRefs(doc.type, doc.fields, doc.review)) {
       const target = remaining.get(to)
       if (target) visit(target)
     }
@@ -67,9 +78,4 @@ export function dependencyOrder<T extends Pick<DocumentRecord, 'id' | 'type' | '
   return ordered
 }
 
-export function canonicalFields(value: unknown): string {
-  return JSON.stringify(value, (_, item: unknown) => {
-    if (item === null || typeof item !== 'object' || Array.isArray(item)) return item
-    return Object.fromEntries(Object.entries(item).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0))
-  })
-}
+export { canonicalFields }

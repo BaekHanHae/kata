@@ -39,6 +39,6 @@ export async function authenticateCellToken(env: CellEnv, header: string | null)
   if (!token) return undefined
   const [record] = await database(env).update(apiTokens).set({ lastUsedAt: new Date() })
     .where(and(eq(apiTokens.tokenHash, await hash(token)), isNull(apiTokens.revokedAt)))
-    .returning({ userId: apiTokens.userId, name: apiTokens.name })
+    .returning({ id: apiTokens.id, userId: apiTokens.userId, name: apiTokens.name })
   return record
 }

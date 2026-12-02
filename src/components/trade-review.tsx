@@ -1,0 +1,119 @@
+import { useState, type FormEvent } from 'react'
+import { Button } from './ui/button'
+import {
+  provenance, tradeValues, validBook, type Candidate, type EvidenceBook, type Review,
+} from '../core/trade-review'
+import type { Candidates } from '../core/validator'
+
+const copy = {
+  ko: { title: '값 확인', pending: '미확인', unknown: '미상', confirm: '검토한 값 확정', individual: '개별 확인',
+    evidence: '추가 근거 (JSON)', invalid: '근거 JSON 형식을 확인하세요.', incomplete: '미확인 칸의 근거와 확인 표시를 점검하세요.',
+    preview: '확정할 문서 값', sources: '값 출처', roots: '근거 원천', unknownRoot: '원천 미상' },
+  en: { title: 'Review values', pending: 'Unconfirmed', unknown: 'Unknown', confirm: 'Confirm reviewed values', individual: 'Confirm individually',
+    evidence: 'Additional evidence (JSON)', invalid: 'Check the evidence JSON format.', incomplete: 'Check the evidence and review selection for unconfirmed fields.',
+    preview: 'Document values to confirm', sources: 'Value sources', roots: 'Evidence roots', unknownRoot: 'Unknown root' },
+  ja: { title: '値を確認', pending: '未確認', unknown: '不明', confirm: '確認した値を確定', individual: '個別に確認',
+    evidence: '追加の根拠（JSON）', invalid: '根拠のJSON形式を確認してください。', incomplete: '未確認の欄の根拠と確認欄を確認してください。',
+    preview: '確定する文書の値', sources: '値の出典', roots: '根拠の原点', unknownRoot: '原点不明' },
+}
+type Locale = keyof typeof copy
+const fmt = (value: unknown) => typeof value === 'string' ? value : JSON.stringify(value)
+
+export function mergeEvidence(base: EvidenceBook, additional: EvidenceBook) {
+  const merged = { ...base }
+  for (const [key, list] of Object.entries(additional)) Object.defineProperty(merged, key, {
+    value: [...(Object.hasOwn(merged, key) ? merged[key] : []), ...list], enumerable: true, configurable: true,
+  })
+  return merged
+}
+
+export function TradeReviewForm({ type, fields, candidate, previous, locale, busy, onConfirm }: {
+  type: string; fields: Candidates; candidate: Candidate; previous?: Review; locale: Locale; busy?: boolean
+  onConfirm: (additional: EvidenceBook, selected: string[], individual: string[]) => void
+}) {
+  const t = copy[locale]
+  const [additional, setAdditional] = useState<EvidenceBook>({})
+  const [error, setError] = useState('')
+  const values = tradeValues(type, fields)
+  const all = provenance(values, mergeEvidence(candidate.evidence, additional))
+  const rows = all.filter(row => fmt(previous?.fields[row.field]?.value) !== fmt(row.value))
+
+  function readEvidence(raw: string): EvidenceBook | undefined {
+    try {
+      const value: unknown = raw.trim() ? JSON.parse(raw) : {}
+      if (validBook(value)) return value
+    } catch { /* The form displays the validation error. */ }
+  }
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const data = new FormData(event.currentTarget)
+    const next = readEvidence(String(data.get('evidence') ?? ''))
+    if (!next) { setError(t.invalid); return }
+    const selected = data.getAll('individual').map(String)
+    const prepared = provenance(values, mergeEvidence(candidate.evidence, next)).filter(row => rows.some(prior => prior.field === row.field))
+    if (prepared.some(row => row.issue && (row.issue !== 'unknown-source'
+      || row.field === '소계' || row.field === '합계' || row.value === null || !selected.includes(row.field)))) {
+      setAdditional(next)
+      setError(t.incomplete)
+      return
+    }
+    setError('')
+    onConfirm(next, rows.map(row => row.field), selected)
+  }
+
+  return <form onSubmit={submit}>
+    <fieldset disabled={busy}>
+      <legend>{t.title}</legend>
+      {candidate.conversion && <p>{candidate.conversion.file} · {candidate.conversion.converter} {candidate.conversion.version}</p>}
+      <details open={!rows.length}>
+        <summary>{t.preview}</summary>
+        <dl>{Object.entries(fields).map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{fmt(value)}</dd></div>)}</dl>
+      </details>
+      {rows.length > 0 && <ul>{rows.map(row => <li key={row.field}>
+        <strong>{row.field}</strong> · {row.value === null ? t.unknown : fmt(row.value)}
+        {row.issue && <> · {t.pending} ({row.issue})</>}
+        {row.claims.length > 0 && <ul>{row.claims.map(({ item, observations, issue }, index) =>
+          <li key={item.id + index}>{fmt(item.value)} · {item.source.original} · {item.source.position}
+            {' · '}{t.roots} {observations.map(root => [root.id, root.controller, root.path].join(' / ')).join(', ') || t.unknownRoot}
+            {issue && ' · ' + issue}</li>)}</ul>}
+        <label><input type="checkbox" name="individual" value={row.field} /> {t.individual}</label>
+      </li>)}</ul>}
+      {rows.length > 0 && <label>{t.evidence}<textarea name="evidence" rows={3} onBlur={event => {
+        const next = readEvidence(event.currentTarget.value)
+        if (next) setAdditional(next)
+      }} /></label>}
+      <Button type="submit">{t.confirm}</Button>
+    </fieldset>
+    {error && <p role="alert">{error}</p>}
+  </form>
+}
+
+export function SavedTradeSources({ type, fields, review, locale }: {
+  type: string; fields: Candidates; review?: Review; locale: Locale
+}) {
+  const t = copy[locale]
+  const values = tradeValues(type, fields)
+  if (!Object.keys(values).length) return null
+  const rows = provenance(values, Object.fromEntries(Object.entries(review?.fields ?? {}).map(([field, item]) =>
+    [field, item.evidence])))
+  return <details>
+    <summary>{t.sources}</summary>
+    {review?.conversion && <p>{review.conversion.file} · {review.conversion.hash} · {review.conversion.converter} {review.conversion.version}
+      {' · '}{review.conversion.attempt}{review.conversion.firstFailure && ' · ' + review.conversion.firstFailure}</p>}
+    {review && <p>{review.approved.actor} · {review.approved.at} · {review.version}
+      {review.submitted && ' · ' + review.submitted.name + ' · ' + review.submitted.tokenId}</p>}
+    <dl>{Object.entries(values).map(([key, value]) => {
+      const entry = review?.fields[key]
+      const row = rows.find(item => item.field === key)
+      return <div key={key}><dt>{key} · {value === null ? t.unknown : fmt(value)}</dt><dd>
+        {entry ? <><p>{entry.by} · {entry.at}</p><ul>{entry.evidence.map(({ id, value, source }) => <li key={id}>
+          {fmt(value)} · {source.kind} · {source.original} · {source.version} · {source.position} · {source.actor.id} · {source.observedAt} · {source.recordedAt}
+          {source.inputs && ' · ' + source.inputs.join(', ')}
+          {row?.claims.find(claim => claim.item.id === id)?.observations.map(root =>
+            ' · ' + [root.id, root.controller, root.path].join(' / '))}
+        </li>)}</ul></> : t.unknown}
+      </dd></div>
+    })}</dl>
+  </details>
+}

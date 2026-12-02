@@ -1,3 +1,4 @@
+import { tradeValues } from '../core/trade-review'
 import { Braces, Calculator, ClipboardList, FileCheck, FileText, MessageCircleQuestion, Receipt } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 import { splitList } from '../core/codec'
@@ -201,8 +202,11 @@ export function StoredDocumentCard({ record, t, onViewChange, estimate, onEdit }
   const title = documentTitle(record)
   const Icon = isProject ? FileText : isEstimate ? Calculator : isInvoice ? Receipt : ClipboardList
   const { lines, total } = amounts(hasAmounts ? fields.항목 as EstimateItem[] : [])
+  const values = tradeValues(record.type, fields)
+  const gross = typeof values.합계 === 'string' ? values.합계 : undefined
+  const subtotalLabel = '소계'
   const expired = isEstimate && fields.상태 !== '승인' && String(fields.유효기한) < localDate()
-  const overdue = isInvoice && fields.상태 !== '입금완료' && String(fields.입금기한) < localDate()
+  const overdue = isInvoice && fields.상태 !== '입금완료' && fields.상태 !== '취소' && String(fields.입금기한) < localDate()
   const referenceLabel = estimate ? estimateLabel(estimate) : t.missingReference
   const letter = hasAmounts ? tradeLetter(title, fields, isInvoice, referenceLabel) : undefined
   return (
@@ -210,7 +214,7 @@ export function StoredDocumentCard({ record, t, onViewChange, estimate, onEdit }
       <header className="doc-header">
         <div className="doc-type">
           <span><Icon aria-hidden="true" /></span>
-          <div><p>{typeLabel}</p><code>{record.id} · v{schema.type_version}</code></div>
+          <div><p>{typeLabel}</p><code>{record.id} · v{record.typeVersion ?? (hasAmounts && !record.review ? 1 : schema.type_version)}</code></div>
         </div>
         <div className="view-switch" role="group" aria-label={typeLabel}>
           <button type="button" aria-label={t.documentView} aria-pressed={!dataView} onClick={() => changeView(false)}>
@@ -242,8 +246,9 @@ export function StoredDocumentCard({ record, t, onViewChange, estimate, onEdit }
                 </tr>
               ))}
             </tbody>
-            {hasAmounts && <tfoot><tr><th scope="row">합계 <span className="calculate-badge">{t.computedValue}</span></th>
-              <td>{yen.format(total)}</td></tr></tfoot>}
+            {hasAmounts && <tfoot><tr><th scope="row">{subtotalLabel} <span className="calculate-badge">{t.computedValue}</span></th>
+              <td>{yen.format(total)}</td></tr>
+              {gross !== undefined && <tr><th scope="row">합계</th><td>{yen.format(gross)}</td></tr>}</tfoot>}
           </table>
         ) : letter ? (
           <div className="work-letter estimate-letter" lang="ko">
@@ -252,7 +257,8 @@ export function StoredDocumentCard({ record, t, onViewChange, estimate, onEdit }
             <ul>{lines.map((line, index) => (
               <li key={index}>{line.품목}: {yen.format(line.단가)} × {line.수량} = {yen.format(line.subtotal)}</li>
             ))}</ul>
-            <p>합계: <strong>{yen.format(total)}</strong> <span className="calculate-badge">{t.calculated}</span></p>
+            <p>{subtotalLabel}: <strong>{yen.format(total)}</strong> <span className="calculate-badge">{t.calculated}</span></p>
+            {gross !== undefined && <p>소비세 {yen.format(Number(values.소비세))} · 합계 <strong>{yen.format(gross)}</strong></p>}
             <p>{letter.details}</p>
           </div>
         ) : isProject ? <ProjectOverview fields={fields} /> : (

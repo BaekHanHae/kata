@@ -1,3 +1,4 @@
+import { usableTrade, tradeValues } from './trade-review'
 import type { DocumentRecord } from './store'
 import { addYen, formatYen, itemSubtotal, type YenAmount } from './yen'
 import { customDocumentDetails, customDocumentType } from './custom-type'
@@ -100,7 +101,11 @@ export function toSearchEntry(record: DocumentRecord): SearchEntry {
       const { lines, total } = documentAmounts(value as EstimateItem[])
       for (const line of lines) text.push(`${line.품목}: ${formatYen.format(line.단가)} × ${line.수량} = ${formatYen.format(line.subtotal)}`)
       text.push(`합계: ${formatYen.format(total)}`)
-      amount = String(total)
+      const financial = tradeValues(type, fields)
+      if (usableTrade(type, fields, record.review) && typeof financial.합계 === 'string') {
+        text.push(`소계: ${formatYen.format(total)} 소비세: ${formatYen.format(Number(financial.소비세))} 합계: ${formatYen.format(financial.합계)}`)
+        amount = financial.합계
+      }
     } else if (Array.isArray(value)) {
       text.push(value.join(' '))
     }
