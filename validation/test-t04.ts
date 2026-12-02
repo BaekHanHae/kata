@@ -181,6 +181,14 @@ test('R4 conversion contract, failed import listing, and new converter version c
   assert.equal(result.outcome, 'confirmed')
   assert.equal((await findDocument(cell, draft.id))?.review?.conversion?.version, '2')
   assert.equal((await findDocument(cell, draft.id))?.review?.conversion?.firstFailure, id)
+  const bill = invoice(draft.id)
+  const billSources = sources('청구서', bill)
+  const billId = await proposeDraft(cell, '청구서', bill, submitter, { evidence: billSources })
+  const [billDraft] = await listDrafts(cell)
+  assert.equal((await readTypedDocuments(cell, '청구서', billId)).document, null)
+  assert.equal((await confirmDraft(cell, billId, actor, billDraft.version, Object.keys(billSources), [])).outcome, 'confirmed')
+  assert.equal((await readTypedDocuments(cell, '청구서', billId)).document?.fields.근거견적, 'doc:' + draft.id)
+  assert.equal((await readTypedDocuments(cell, '청구서', billId)).document?.review?.fields.합계.value, '1100')
 })
 
 test('R5 stale version and confusable candidate stay pending; only changed values require new confirmation', async () => {
@@ -188,8 +196,13 @@ test('R5 stale version and confusable candidate stay pending; only changed value
   const wrong = { ...quote, 거래처: '0saka' }
   const id = await proposeDraft(cell, '견적서', wrong, submitter, { evidence: sources('견적서', quote) })
   const [draft] = await listDrafts(cell)
-  assert.equal((await confirmDraft(cell, id, actor, 'stale', [], [])).reason, 'stale-confirmation')
+  const draftsTable = cell.table('drafts')
+  await cell.batch([{ sql: `UPDATE ${draftsTable} SET fields = json_set(fields, '$.fields.메모', ?) WHERE id = ?`,
+    params: ['changed after display', id] }])
   assert.equal((await confirmDraft(cell, id, actor, draft.version, Object.keys(tradeValues('견적서', wrong)), [])).reason,
+    'stale-confirmation')
+  const [changedDraft] = await listDrafts(cell)
+  assert.equal((await confirmDraft(cell, id, actor, changedDraft.version, Object.keys(tradeValues('견적서', wrong)), [])).reason,
     'unconfirmed-fields')
   assert.equal((await readTypedDocuments(cell, '견적서', id)).document, null)
   const owner = account()
