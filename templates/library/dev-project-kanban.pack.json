@@ -1,0 +1,356 @@
+{
+  "format": "kata-library-pack",
+  "formatVersion": 1,
+  "id": "dev-project-kanban",
+  "version": "0.1.0",
+  "name": "개발 프로젝트 칸반",
+  "dependencies": [],
+  "types": [
+    {
+      "key": "4ee32bb9-3482-4bc9-b119-0b9133e13777",
+      "revision": 1,
+      "name": "프로젝트",
+      "fields": [
+        {
+          "name": "이름",
+          "type": "word",
+          "required": true
+        },
+        {
+          "name": "상태",
+          "type": "status",
+          "required": true,
+          "values": [
+            "진행중",
+            "보류",
+            "완료"
+          ]
+        },
+        {
+          "name": "목표·설명",
+          "type": "text",
+          "required": false
+        }
+      ],
+      "refTargets": {}
+    },
+    {
+      "key": "c03b6108-ff68-4d7c-8ad5-b28602d1647b",
+      "revision": 1,
+      "name": "개발 작업",
+      "fields": [
+        {
+          "name": "제목",
+          "type": "word",
+          "required": true
+        },
+        {
+          "name": "프로젝트",
+          "type": "ref",
+          "required": true
+        },
+        {
+          "name": "상태",
+          "type": "status",
+          "required": true,
+          "values": [
+            "백로그",
+            "할일",
+            "진행중",
+            "검토",
+            "완료"
+          ]
+        },
+        {
+          "name": "담당",
+          "type": "word",
+          "required": false
+        },
+        {
+          "name": "기한",
+          "type": "date",
+          "required": false
+        },
+        {
+          "name": "우선순위",
+          "type": "status",
+          "required": false,
+          "values": [
+            "상",
+            "중",
+            "하"
+          ]
+        },
+        {
+          "name": "관련 링크",
+          "type": "word",
+          "required": false
+        },
+        {
+          "name": "메모·금지",
+          "type": "text",
+          "required": false
+        }
+      ],
+      "refTargets": {
+        "프로젝트": {
+          "scope": "local",
+          "key": "4ee32bb9-3482-4bc9-b119-0b9133e13777",
+          "revision": 1
+        }
+      }
+    }
+  ],
+  "chains": [
+    {
+      "id": "project-task-board",
+      "version": "0.1.0",
+      "name": "프로젝트와 개발 작업 보드",
+      "roles": [
+        {
+          "id": "board-user",
+          "name": "보드 사용자",
+          "kind": "human"
+        }
+      ],
+      "externalInputs": [],
+      "steps": [
+        {
+          "id": "project",
+          "sender": "board-user",
+          "recipient": "board-user",
+          "outputType": {
+            "scope": "local",
+            "key": "4ee32bb9-3482-4bc9-b119-0b9133e13777",
+            "revision": 1
+          },
+          "inputs": [],
+          "approval": null
+        },
+        {
+          "id": "task",
+          "sender": "board-user",
+          "recipient": "board-user",
+          "outputType": {
+            "scope": "local",
+            "key": "c03b6108-ff68-4d7c-8ad5-b28602d1647b",
+            "revision": 1
+          },
+          "inputs": [
+            {
+              "source": "step",
+              "id": "project",
+              "field": "프로젝트"
+            }
+          ],
+          "approval": null
+        }
+      ],
+      "statusRules": [
+        {
+          "id": "task-status",
+          "step": "task",
+          "field": "상태",
+          "initial": [
+            "백로그",
+            "할일",
+            "진행중",
+            "검토",
+            "완료"
+          ],
+          "transitions": [
+            {
+              "from": [
+                "백로그",
+                "할일",
+                "진행중",
+                "검토",
+                "완료"
+              ],
+              "to": [
+                "백로그",
+                "할일",
+                "진행중",
+                "검토",
+                "완료"
+              ],
+              "actor": "board-user",
+              "approval": null
+            }
+          ]
+        }
+      ],
+      "skins": []
+    }
+  ],
+  "skins": [],
+  "examples": [
+    {
+      "id": "demo-project",
+      "synthetic": true,
+      "type": {
+        "scope": "local",
+        "key": "4ee32bb9-3482-4bc9-b119-0b9133e13777",
+        "revision": 1
+      },
+      "values": {
+        "이름": "가상 별빛 지도 프로젝트",
+        "상태": "진행중",
+        "목표·설명": "가상 화면에서 별자리 안내를 준비하는 예시입니다."
+      }
+    },
+    {
+      "id": "demo-backlog",
+      "synthetic": true,
+      "type": {
+        "scope": "local",
+        "key": "c03b6108-ff68-4d7c-8ad5-b28602d1647b",
+        "revision": 1
+      },
+      "values": {
+        "제목": "가상 별자리 설명 모으기",
+        "프로젝트": {
+          "example": "demo-project"
+        },
+        "상태": "백로그",
+        "우선순위": "하"
+      }
+    },
+    {
+      "id": "demo-todo",
+      "synthetic": true,
+      "type": {
+        "scope": "local",
+        "key": "c03b6108-ff68-4d7c-8ad5-b28602d1647b",
+        "revision": 1
+      },
+      "values": {
+        "제목": "가상 안내 카드 초안",
+        "프로젝트": {
+          "example": "demo-project"
+        },
+        "상태": "할일",
+        "담당": "예시 담당 A",
+        "우선순위": "상",
+        "기한": "2030-04-15"
+      }
+    },
+    {
+      "id": "demo-in-progress",
+      "synthetic": true,
+      "type": {
+        "scope": "local",
+        "key": "c03b6108-ff68-4d7c-8ad5-b28602d1647b",
+        "revision": 1
+      },
+      "values": {
+        "제목": "가상 지도 안내 문구 점검",
+        "프로젝트": {
+          "example": "demo-project"
+        },
+        "상태": "진행중",
+        "담당": "예시 담당 B",
+        "우선순위": "중",
+        "기한": "2030-04-18"
+      }
+    },
+    {
+      "id": "demo-done",
+      "synthetic": true,
+      "type": {
+        "scope": "local",
+        "key": "c03b6108-ff68-4d7c-8ad5-b28602d1647b",
+        "revision": 1
+      },
+      "values": {
+        "제목": "가상 화면 이름 정하기",
+        "프로젝트": {
+          "example": "demo-project"
+        },
+        "상태": "완료"
+      }
+    }
+  ],
+  "sources": [
+    {
+      "id": "kanban-template",
+      "kind": "repository",
+      "location": {
+        "path": "templates/dev-project-kanban.json",
+        "commit": "4c944e66bdb0bb85ee2867dd28df1493532f6a8f"
+      },
+      "selector": "documents의 두 사용자 정의 타입 정의 및 relations의 값:프로젝트 관계"
+    },
+    {
+      "id": "kanban-board-ui",
+      "kind": "repository",
+      "location": {
+        "path": "src/components/type-board.tsx",
+        "commit": "4c944e66bdb0bb85ee2867dd28df1493532f6a8f"
+      },
+      "selector": "TypeBoard의 상태 선택지와 move, 사용자가 선택한 변경의 개정 요청"
+    },
+    {
+      "id": "kanban-board-check",
+      "kind": "repository",
+      "location": {
+        "path": "src/core/board.ts",
+        "commit": "4c944e66bdb0bb85ee2867dd28df1493532f6a8f"
+      },
+      "selector": "inspectBoardChange의 허용 선택지 및 변경 후보 검사"
+    },
+    {
+      "id": "library-synthetic-examples",
+      "kind": "repository",
+      "location": {
+        "path": "docs/document-library-design.md",
+        "commit": "2b3fda6e27ffe63da9c1bfc77a47364451de8e18"
+      },
+      "selector": "§5 첫 내용물 후보의 칸반 행, 새 합성 씨앗 예시"
+    }
+  ],
+  "claims": [
+    {
+      "id": "kanban-types-and-relationship",
+      "pointers": [
+        "/types/0",
+        "/types/1",
+        "/chains/0/steps",
+        "/chains/0/externalInputs"
+      ],
+      "statement": "프로젝트와 개발 작업의 정의 키·개정·필드 규격을 원본에서 옮긴다. 작업의 필수 참조인 프로젝트가 프로젝트 정의 1개정으로 이어진다. 이 관계에 외부 판정 문서가 요구되지 않는다.",
+      "sourceIds": [
+        "kanban-template"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "kanban-status-edit",
+      "pointers": [
+        "/chains/0/roles",
+        "/chains/0/steps/0/approval",
+        "/chains/0/steps/1/approval",
+        "/chains/0/statusRules"
+      ],
+      "statement": "타입의 상태 값으로 보드 열을 구성한다. 사용자가 다른 허용 상태를 선택하면 검사 후 개정을 요청하며 별도 결재 규칙을 더하지 않는다.",
+      "sourceIds": [
+        "kanban-template",
+        "kanban-board-ui",
+        "kanban-board-check"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "kanban-synthetic-examples",
+      "pointers": [
+        "/examples"
+      ],
+      "statement": "가상 프로젝트와 작업 예시만 제공하며 작업은 팩 내부의 프로젝트 예시를 참조한다.",
+      "sourceIds": [
+        "kanban-template",
+        "library-synthetic-examples"
+      ],
+      "status": "verified"
+    }
+  ]
+}
