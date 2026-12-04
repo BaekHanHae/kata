@@ -7,6 +7,7 @@ import { AccountChip, AccountSettings, AuthForm, accountLabels } from './compone
 import { PluginStore } from './components/plugin-store'
 import { CellTransfer } from './components/cell-transfer'
 import { LibraryImport } from './components/library-import'
+import { QuoteExport } from './components/quote-export'
 import { DocumentSearch } from './components/document-search'
 import { CellSyncCard, cellLabels } from './components/cell-sync'
 import { CellTokens, DraftInbox } from './components/cell-management'
@@ -528,7 +529,10 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
             return <RevisionPanel key={message.id} record={record} accountId={accountId}
               synced={!!cellSync.state.exists} locale={locale} records={visibleRecords} onSaved={onRevisionSaved}>
               {onEdit => record.type === customDocumentType ? <CustomDocumentCard record={record} onEdit={onEdit} />
-                : <><StoredDocumentCard {...cardProps} onEdit={onEdit} /><SavedTradeSources type={record.type} fields={record.fields} review={record.review} locale={locale} /></>}
+                : <><StoredDocumentCard {...cardProps} onEdit={onEdit} /><SavedTradeSources type={record.type} fields={record.fields} review={record.review} locale={locale} />
+                  {record.type === estimateSchema.type_name && record.typeVersion === 2 && record.fields.상태 !== '작성중' && record.review &&
+                    <QuoteExport key={`${accountId ?? 'guest'}:${record.id}:${record.revisionId ?? 'base'}:${record.updatedAt}`}
+                      record={record} accountId={accountId} locale={locale} />}</>}
             </RevisionPanel>
           }
           const issues = validate(draftSchemas[message.draftType].fields, draftFields(message))
