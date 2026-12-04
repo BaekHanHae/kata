@@ -1,0 +1,47 @@
+[Existing regression summary]
+# tests 30
+# suites 0
+# pass 30
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1998.66075
+
+[Offline clean build and loopback Pages: candidate]
+✓ built in 1.04s
+{"message":"Authentication unavailable"}
+candidate static=200 status=503
+dab71b30830f4341ad0afac7f2fbd950b8a27a389fd52bface0f6738e4521236  dist/index.html
+     148
+      10
+
+[Offline clean build and loopback Pages: candidate-b]
+✓ built in 857ms
+{"message":"Authentication unavailable"}
+candidate-b static=200 status=503
+dab71b30830f4341ad0afac7f2fbd950b8a27a389fd52bface0f6738e4521236  dist/index.html
+     148
+      10
+
+[Offline clean build and loopback Pages: previous]
+✓ built in 1.05s
+{"message":"Authentication unavailable"}
+previous static=200 status=503
+ba8f6a6f6291572b16a9ee28574a698f79d0f76df7de62f46f3f39bdf66c5c69  dist/index.html
+     148
+      10
+
+[Configuration negative cases]
+production wrangler.local.jsonc Error: production: expected only ACCOUNTS_DB in production
+local wrangler.jsonc Error: local: expected isolated local bindings
+production without-d1.jsonc Error: production: expected only ACCOUNTS_DB in production
+
+[Isolated Miniflare D1 and XLSX/MCP]
+CROSS pack=applied definitions=2 storedCustom=1 definitionRevision=1 valuesEqual=true
+CROSS pdf first result input /typeVersion unsupported-type { compilerLoads: 0 }
+CROSS independent transfer preflight HTTP=422 reason=not-confirmed receiverDrafts=0 receiverDocuments=0
+RESTORE cookie archive verified=true before=3 after=3 locked=422/reconciliation-required value=66000
+RESTORE relation rows present=5 relation diff=0
+RESTORE physical rewind latest journal accepted, stale rejected, duplicate=0 partialMapping=0 rejectedRevival=0 fullDocumentDiff=0
+XLSX 0.3.2 official CLI accepted, evidence=19/19, unconfirmed excluded, single-source rejected, independent confirmation accepted, invoice=66000 pinnedBase=true
