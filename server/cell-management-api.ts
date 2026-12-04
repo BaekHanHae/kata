@@ -3,7 +3,7 @@ import { activatePlugin, deactivatePlugin, issuePluginCredential, listPluginAtte
 import { createAuth } from './auth'
 import { isRecord } from './cell-documents'
 import { confirmDraft, discardDraft, listDrafts, listImportFailures } from './cell-drafts'
-import { findCell, openCell, type CellEnv } from './cell-storage'
+import { findCell, openCell, initializeCell, type CellEnv } from './cell-storage'
 import { createCellToken, listCellTokens, revokeCellToken } from './cell-tokens'
 
 const reply = (body: unknown, status = 200) =>
@@ -35,6 +35,7 @@ export function cellManagementApi(resource: 'tokens' | 'drafts' | 'plugins') {
       if (!isRecord(data)) return reply({ message: 'Expected an object' }, 400)
       if (resource === 'plugins') {
         const cell = openCell(env, entry.cellDbId)
+        await initializeCell(cell)
         if (method === 'GET') {
           const query = new URL(request.url).searchParams
           const after = query.get('after') ?? ''
@@ -71,6 +72,7 @@ export function cellManagementApi(resource: 'tokens' | 'drafts' | 'plugins') {
       const { id } = data
       if (resource === 'drafts' && method === 'GET') {
         const db = openCell(env, entry.cellDbId)
+        await initializeCell(db)
         return reply({ drafts: await listDrafts(db), failures: await listImportFailures(db) })
       }
       if (typeof id !== 'string' || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id)) {
@@ -80,6 +82,7 @@ export function cellManagementApi(resource: 'tokens' | 'drafts' | 'plugins') {
         return await revokeCellToken(env, userId, id) ? reply({ revoked: true }) : reply({ message: 'Active token not found' }, 404)
       }
       const db = openCell(env, entry.cellDbId)
+      await initializeCell(db)
       if (method === 'DELETE') {
         return await discardDraft(db, id) ? reply({ discarded: true }) : reply({ message: 'Draft not found' }, 404)
       }

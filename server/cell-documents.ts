@@ -1,10 +1,11 @@
+import { findBuiltinType } from '../src/core/builtin-types'
 import { prepareArchiveImport } from '../src/core/cell-archive'
 import { cellEvidence, cellEvidenceIssue, confirmedTrade, reviewVersion, tradeType, tradeValues, usableTrade, validReview } from '../src/core/trade-review'
 import { tradeIssue } from '../src/core/trade-relations'
 import { canonicalFields, dependencyOrder, documentRefs, recordRefs, localSeedId, type CloudDocument, type PushResult } from '../src/core/sync-documents'
-import { estimateSchema, invoiceSchema, previousTradeSchemas, validate } from '../src/core/validator'
+import { estimateSchema, invoiceSchema, validate } from '../src/core/validator'
 import { customDefinitionType, customDocumentType, customRecordIssues } from '../src/core/custom-type'
-import { revisionData, revisionRecordIssues, revisionTransitionIssue, revisionType, storageSchemas } from '../src/core/revision'
+import { revisionData, revisionRecordIssues, revisionTransitionIssue, revisionType } from '../src/core/revision'
 import type { DocumentRecord } from '../src/core/store'
 import type { CellDatabase } from './cell-storage'
 
@@ -85,10 +86,11 @@ export function decode(value: unknown): CloudDocument | string {
   const issues = fieldIssues(type, fields)
   if (issues.length) return issues.map(({ field, code, message }) => field ? `${field} (${code}): ${message}` : message).join(', ')
   if (!isTimestamp(created_at) || !isTimestamp(updated_at) || updated_at < created_at) return 'Invalid document timestamps'
-  const schema = storageSchemas.find(schema => schema.type_name === type)!
+  const schema = findBuiltinType(type)!
   const version = typeVersion ?? schema.type_version
-  if (typeof version !== 'number' || version !== schema.type_version && !previousTradeSchemas.some(item =>
-    item.type_name === type && item.type_version === version && Object.keys(fields).every(key => item.fields.some(field => field.name === key)))) {
+  const pinned = typeof version === 'number' && findBuiltinType(type, version)
+  if (!pinned || version !== schema.type_version &&
+    !Object.keys(fields).every(key => pinned.fields.some(field => field.name === key))) {
     return 'Invalid type version'
   }
   const subject = type === revisionType ? revisionData(fields) : undefined
@@ -100,7 +102,7 @@ export function decode(value: unknown): CloudDocument | string {
 export type DocumentIssue = { field: string | null; code: string; message: string }
 
 export function fieldIssues(type: string, fields: unknown): DocumentIssue[] {
-  const schema = storageSchemas.find(item => item.type_name === type)
+  const schema = findBuiltinType(type)
   if (!schema) return [{ field: null, code: 'type', message: 'Unsupported document type' }]
   if (!isRecord(fields)) return [{ field: null, code: 'type', message: 'Fields must be an object' }]
   if (new TextEncoder().encode(JSON.stringify(fields)).length > maxFieldBytes) {
@@ -257,19 +259,13 @@ export async function insertDocument(cell: CellDatabase, document: CloudDocument
   const tradeProblem = await evidenceReferenceIssue(cell, document.review) ?? await tradeReferenceIssue(cell, document, prior)
   if (tradeProblem) return { id, status: 'rejected', reason: tradeProblem }
   const encoded = canonicalFields(document.review ? { ...fields, _kataReview: document.review } : fields)
-  const schema = storageSchemas.find(schema => schema.type_name === type)!
-  const version = document.typeVersion ?? schema.type_version
+  const schema = findBuiltinType(type, document.typeVersion)
+  if (!schema) return { id, status: 'rejected', reason: 'Invalid type version' }
+  const version = schema.type_version
   const drafts = cell.table('drafts')
   const values = [id, type, String(version), encoded, created_at, updated_at]
   const valueSql = fromDraft ? `SELECT ?, ?, ?, ?, ?, ? FROM ${drafts} WHERE id = ? AND fields = ?` : 'VALUES (?, ?, ?, ?, ?, ?)'
-  const typeStatements = [customDefinitionType, customDocumentType, revisionType].includes(type) || tradeType(type)
-    // Cells created before custom types were introduced also need these storage schemas.
-    ? [{
-      sql: `INSERT INTO ${cell.table('types')} (name, version, schema) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`,
-      params: [type, String(version), JSON.stringify(previousTradeSchemas.find(item => item.type_name === type && item.type_version === version) ?? schema)],
-    }] : []
-  const [insert, selected] = (await cell.batch([
-    ...typeStatements,
+  const [insert, selected] = await cell.batch([
     {
       sql: `INSERT INTO ${documents} (id, type, type_version, fields, created_at, updated_at) ${valueSql} ON CONFLICT(id) DO NOTHING`,
       params: fromDraft ? [...values, id, draftFields] : values,
@@ -288,7 +284,7 @@ export async function insertDocument(cell: CellDatabase, document: CloudDocument
       )`,
       params: [id, draftFields!, id, type, encoded, created_at, updated_at],
     }] : []),
-  ])).slice(typeStatements.length)
+  ])
   if (insert.meta?.changes) return { id, status: 'inserted' }
   const row = selected.results?.[0]
   if (fromDraft && !row) return { id, status: 'rejected', reason: 'Draft is no longer pending' }

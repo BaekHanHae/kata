@@ -1,0 +1,130 @@
+import { builtinTypes } from '../src/core/builtin-types'
+import { stable } from '../src/core/trade-review'
+import type { CellDatabase } from './cell-storage'
+
+function draftTableStatement(cell: CellDatabase) {
+  return { sql: `CREATE TABLE IF NOT EXISTS ${cell.table('drafts')} (
+    id TEXT PRIMARY KEY NOT NULL, type TEXT NOT NULL, fields TEXT NOT NULL,
+    source TEXT NOT NULL, created_at TEXT NOT NULL
+  )` }
+}
+
+function attemptTableStatement(cell: CellDatabase) {
+  return { sql: `CREATE TABLE IF NOT EXISTS ${cell.table('import_attempts')} (
+    id TEXT PRIMARY KEY, token_id TEXT NOT NULL, payload TEXT NOT NULL, first_failure TEXT, failed INTEGER NOT NULL
+  )` }
+}
+
+function baseline(cell: CellDatabase) {
+  const { table } = cell
+  const types = table('types'), documents = table('documents'), relations = table('relations')
+  return [
+    draftTableStatement(cell),
+    { sql: `CREATE TABLE IF NOT EXISTS ${types} (name TEXT NOT NULL, version INTEGER NOT NULL, schema TEXT NOT NULL, PRIMARY KEY (name, version))` },
+    { sql: `CREATE TABLE IF NOT EXISTS ${documents} (id TEXT PRIMARY KEY NOT NULL, type TEXT NOT NULL, type_version INTEGER NOT NULL, fields TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, FOREIGN KEY (type, type_version) REFERENCES ${types}(name, version))` },
+    { sql: `CREATE TABLE IF NOT EXISTS ${relations} (from_doc TEXT NOT NULL REFERENCES ${documents}(id), field TEXT NOT NULL, to_doc TEXT NOT NULL REFERENCES ${documents}(id), PRIMARY KEY (from_doc, field))` },
+    { sql: `CREATE INDEX IF NOT EXISTS ${relations}_target_idx ON ${relations}(to_doc)` },
+    { sql: `CREATE TABLE IF NOT EXISTS ${table('index_values')} (doc_id TEXT NOT NULL REFERENCES ${documents}(id), field TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY (doc_id, field))` },
+    { sql: `CREATE TABLE IF NOT EXISTS ${table('events')} (id TEXT PRIMARY KEY NOT NULL, doc_id TEXT NOT NULL REFERENCES ${documents}(id), revision INTEGER NOT NULL, field TEXT, old_value TEXT, new_value TEXT, actor TEXT NOT NULL, created_at TEXT NOT NULL)` },
+    attemptTableStatement(cell),
+    { sql: `CREATE TABLE IF NOT EXISTS ${table('plugin_registrations')} (
+      id TEXT PRIMARY KEY, plugin_id TEXT NOT NULL, release_version TEXT NOT NULL, release_hash TEXT NOT NULL,
+      manifest TEXT NOT NULL, registered_by TEXT NOT NULL, registered_at TEXT NOT NULL,
+      active INTEGER NOT NULL DEFAULT 0, activated_by TEXT, activated_at TEXT, deactivated_by TEXT, deactivated_at TEXT,
+      review_checks TEXT, credential_id TEXT, credential_hash TEXT, UNIQUE(plugin_id, release_version)
+    )` },
+    { sql: `CREATE UNIQUE INDEX IF NOT EXISTS ${table('plugin_registrations')}_active ON ${table('plugin_registrations')}(plugin_id) WHERE active = 1` },
+  ]
+}
+
+const canonicalSql = (sql: string) => sql.replace(/\bIF NOT EXISTS\b/gi, '').replace(/\s+/g, '').toLowerCase()
+
+function hold(cell: CellDatabase, reason: string): never {
+  // Record the code and cell identifier without values or candidate contents.
+  console.error('Cell migration held', cell.id, reason)
+  throw new Error(`Cell migration held: ${reason}`)
+}
+
+async function hash(value: string) {
+  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))
+  return Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join('')
+}
+
+export async function initializeCell(cell: CellDatabase) {
+  const ledger = cell.table('schema_migrations')
+  const types = cell.table('types')
+  const ledgerDdl = { sql: `CREATE TABLE IF NOT EXISTS ${ledger} (
+    version INTEGER PRIMARY KEY, hash TEXT NOT NULL CHECK(length(hash) = 64), applied_at TEXT NOT NULL
+  )` }
+  const ddl = [...baseline(cell), ledgerDdl]
+  const expected = new Map(ddl.map(({ sql }) => [sql.match(/IF NOT EXISTS (\w+)/)![1], canonicalSql(sql)]))
+  const prefix = cell.id.startsWith('local_') ? `${cell.id}_` : ''
+  const physicalHash = await hash(JSON.stringify([...expected.values()].map(sql => prefix ? sql.replaceAll(prefix, '') : sql)))
+  const catalogHash = await hash(stable(builtinTypes))
+  const objects = await cell.rows(
+    "SELECT name, sql FROM sqlite_schema WHERE sql IS NOT NULL AND substr(name, 1, 7) != 'sqlite_' AND name != '_cf_KV'"
+      + (prefix ? ' AND substr(name, 1, ?) = ?' : ''),
+    prefix ? [String(prefix.length), prefix] : [],
+  )
+  // SQLite may expose D1's internal objects alongside the cell tables.
+  for (const { name, sql } of objects) {
+    if (typeof name !== 'string' || typeof sql !== 'string' || expected.get(name) !== canonicalSql(sql)) {
+      hold(cell, 'unknown-structure')
+    }
+  }
+  const present = new Set(objects.map(row => row.name))
+  const core = ['types', 'documents', 'relations', 'events', 'index_values'] as const
+  if (objects.length && core.some(name => !present.has(cell.table(name)))) hold(cell, 'incomplete-legacy-core')
+
+  const [historyResult, typesResult] = await cell.batch([
+    { sql: present.has(ledger) ? `SELECT version, hash FROM ${ledger} ORDER BY version` : 'SELECT 1 WHERE 0' },
+    { sql: present.has(types) ? `SELECT name, version, schema FROM ${types}` : 'SELECT 1 WHERE 0' },
+  ])
+  const history = historyResult.results ?? []
+  if (history.length > 2 || history.some(({ version, hash }, index) =>
+    version !== index + 1 || hash !== [physicalHash, catalogHash][index])) hold(cell, 'migration-history')
+  if (history.length && expected.size !== present.size) hold(cell, 'missing-migrated-structure')
+
+  const existing = new Map((typesResult.results ?? []).map(row => [JSON.stringify([row.name, row.version]), row.schema]))
+  const catalog = builtinTypes.map(schema => {
+    const { type_name: name, type_version: version } = schema
+    const key = JSON.stringify([name, version])
+    const stored = existing.get(key)
+    const encoded = JSON.stringify(schema)
+    if (existing.has(key)) {
+      let matches = false
+      try { matches = typeof stored === 'string' && stable(JSON.parse(stored)) === stable(schema) }
+      catch { /* Invalid JSON is a conflicting definition. */ }
+      if (!matches) hold(cell, `type-conflict:${name}@${version}`)
+    }
+    return { name, version: String(version), data: typeof stored === 'string' ? stored : encoded, encoded, present: existing.has(key) }
+  })
+  if (history.length === 2) {
+    if (catalog.some(row => !row.present)) hold(cell, 'missing-migrated-type')
+    return
+  }
+
+  const stamp = (version: string, digest: string, condition = '1', params: string[] = []) => ({
+    // The CHECK constraint aborts the entire batch if the expected catalog changed.
+    sql: `INSERT INTO ${ledger} (version, hash, applied_at)
+      VALUES (?, CASE WHEN ${condition} THEN ? ELSE '' END, ?) ON CONFLICT(version) DO NOTHING`,
+    params: [version, ...params, digest, new Date().toISOString()],
+  })
+  // The D1 write transaction serializes each numbered step. The last statement is
+  // the checkpoint, so a failed batch can be retried without an in-flight lock.
+  if (!history.length) await cell.batch([...ddl, stamp('1', physicalHash)])
+  try {
+    await cell.batch([
+      ...catalog.map(({ name, version, encoded }) => ({
+        sql: `INSERT INTO ${types} (name, version, schema) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`,
+        params: [name, version, encoded],
+      })),
+      stamp('2', catalogHash, catalog.map(() =>
+        `EXISTS (SELECT 1 FROM ${types} WHERE name = ? AND version = ? AND schema = ?)`).join(' AND '),
+      catalog.flatMap(({ name, version, data }) => [name, version, data])),
+    ])
+  } catch (error) {
+    console.error('Cell migration batch failed', cell.id, 2)
+    throw error
+  }
+}

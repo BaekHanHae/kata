@@ -1,0 +1,247 @@
+[
+  {
+    "fields": [
+      {
+        "glass": true,
+        "name": "건명",
+        "required": true,
+        "type": "word"
+      },
+      {
+        "glass": true,
+        "name": "거래처",
+        "required": true,
+        "type": "word"
+      },
+      {
+        "glass": true,
+        "name": "담당",
+        "required": true,
+        "type": "person"
+      },
+      {
+        "glass": true,
+        "name": "유효기한",
+        "required": true,
+        "type": "date"
+      },
+      {
+        "glass": true,
+        "name": "상태",
+        "required": true,
+        "type": "status",
+        "values": [
+          "작성중",
+          "제출됨",
+          "승인",
+          "거절"
+        ]
+      },
+      {
+        "glass": false,
+        "name": "항목",
+        "required": true,
+        "type": "items"
+      },
+      {
+        "glass": false,
+        "name": "개정원본",
+        "required": false,
+        "type": "ref"
+      },
+      {
+        "glass": false,
+        "name": "메모",
+        "required": false,
+        "type": "text"
+      },
+      {
+        "name": "소비세",
+        "type": "number",
+        "required": false
+      }
+    ],
+    "page_budget_lines": 6,
+    "type_name": "견적서",
+    "type_version": 2
+  },
+  {
+    "fields": [
+      {
+        "glass": true,
+        "name": "건명",
+        "required": true,
+        "type": "word"
+      },
+      {
+        "glass": true,
+        "name": "거래처",
+        "required": true,
+        "type": "word"
+      },
+      {
+        "glass": true,
+        "name": "담당",
+        "required": true,
+        "type": "person"
+      },
+      {
+        "glass": true,
+        "name": "청구일",
+        "required": true,
+        "type": "date"
+      },
+      {
+        "glass": true,
+        "name": "입금기한",
+        "required": true,
+        "type": "date"
+      },
+      {
+        "glass": true,
+        "name": "상태",
+        "required": true,
+        "type": "status",
+        "values": [
+          "작성중",
+          "발행됨",
+          "입금완료",
+          "연체",
+          "취소"
+        ]
+      },
+      {
+        "glass": false,
+        "name": "근거견적",
+        "required": true,
+        "type": "ref"
+      },
+      {
+        "glass": false,
+        "name": "항목",
+        "required": true,
+        "type": "items"
+      },
+      {
+        "glass": false,
+        "name": "메모",
+        "required": false,
+        "type": "text"
+      },
+      {
+        "name": "소비세",
+        "type": "number",
+        "required": false
+      },
+      {
+        "name": "거래근거",
+        "type": "ref",
+        "required": false
+      },
+      {
+        "name": "원청구",
+        "type": "ref",
+        "required": false
+      },
+      {
+        "name": "견적개정",
+        "type": "ref",
+        "required": false
+      },
+      {
+        "name": "연결사유",
+        "type": "text",
+        "required": false
+      }
+    ],
+    "page_budget_lines": 6,
+    "type_name": "청구서",
+    "type_version": 2
+  },
+  {
+    "type_name": "사용자 정의 타입",
+    "type_version": 1,
+    "page_budget_lines": 6,
+    "fields": [
+      {
+        "name": "정의",
+        "type": "object",
+        "required": true
+      }
+    ]
+  },
+  {
+    "type_name": "사용자 정의 문서",
+    "type_version": 1,
+    "page_budget_lines": 6,
+    "fields": [
+      {
+        "name": "타입정의",
+        "type": "ref",
+        "required": true
+      },
+      {
+        "name": "정의",
+        "type": "object",
+        "required": true
+      },
+      {
+        "name": "값",
+        "type": "object",
+        "required": true
+      }
+    ]
+  },
+  {
+    "type_name": "문서 개정",
+    "type_version": 1,
+    "page_budget_lines": 6,
+    "fields": [
+      {
+        "name": "원본",
+        "type": "ref",
+        "required": true
+      },
+      {
+        "name": "이전",
+        "type": "ref",
+        "required": true
+      },
+      {
+        "name": "합친개정",
+        "type": "ref",
+        "required": false
+      },
+      {
+        "name": "차수",
+        "type": "number",
+        "required": true
+      },
+      {
+        "name": "작성자",
+        "type": "text",
+        "required": true
+      },
+      {
+        "name": "사유",
+        "type": "status",
+        "required": false,
+        "values": [
+          "correction",
+          "request",
+          "other"
+        ]
+      },
+      {
+        "name": "타입",
+        "type": "text",
+        "required": true
+      },
+      {
+        "name": "값",
+        "type": "object",
+        "required": true
+      }
+    ]
+  }
+]

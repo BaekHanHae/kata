@@ -1,6 +1,7 @@
+import { findBuiltinType } from './builtin-types'
 import { tradeType } from './trade-review'
 import type { DocumentRecord } from './store'
-import { customDocumentDetails, customDocumentType, customRecordIssues, objectValue, storageSchemas as baseSchemas } from './custom-type'
+import { customDocumentDetails, customDocumentType, customRecordIssues, objectValue } from './custom-type'
 import { validate, type Candidates, type Field } from './validator'
 
 export const revisionType = '문서 개정'
@@ -10,20 +11,9 @@ export type Revision = {
   원본: string; 이전: string; 합친개정?: string; 차수: number; 작성자: string; 사유?: RevisionReason; 타입: string; 값: Candidates
 }
 
-const revisionFields: Field[] = [
-  { name: '원본', type: 'ref', required: true }, { name: '이전', type: 'ref', required: true },
-  { name: '합친개정', type: 'ref', required: false },
-  { name: '차수', type: 'number', required: true }, { name: '작성자', type: 'text', required: true },
-  { name: '사유', type: 'status', required: false, values: revisionReasons },
-  { name: '타입', type: 'text', required: true }, { name: '값', type: 'object', required: true },
-]
-export const storageSchemas = [...baseSchemas, {
-  type_name: revisionType, type_version: 1, page_budget_lines: 6, fields: revisionFields,
-}]
-
 export function editableFields(type: string, snapshot: Candidates) {
   if (type === customDocumentType) return customDocumentDetails(snapshot)?.definition.fields ?? []
-  return baseSchemas.find(schema => schema.type_name === type)?.fields ?? []
+  return type === revisionType ? [] : findBuiltinType(type)?.fields ?? []
 }
 
 export function editableValues(type: string, fields: Candidates) {
@@ -64,7 +54,7 @@ export function revisionData(fields: Candidates): Revision {
 export function revisionRecordIssues(fields: Candidates) {
   const r = revisionData(fields)
   if (!Number.isSafeInteger(r.차수) || r.차수 < 2 || typeof r.작성자 !== 'string' || !r.작성자.trim() || r.작성자.length > 128) return ['차수 / 작성자']
-  const schema = baseSchemas.find(item => item.type_name === r.타입 && item.type_name !== '사용자 정의 타입')
+  const schema = r.타입 === revisionType || r.타입 === '사용자 정의 타입' ? undefined : findBuiltinType(r.타입)
   if (!schema || !objectValue(r.값)) return ['타입 / 값']
   return [...Object.keys(r.값).filter(key => !schema.fields.some(field => field.name === key)),
     ...validate(schema.fields, r.값).map(issue => issue.field.name), ...customRecordIssues(r.타입, r.값)]

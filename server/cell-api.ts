@@ -2,7 +2,7 @@ import { InvalidCellArchiveError } from '../src/core/cell-archive'
 import { syncBatchSize } from '../src/core/sync-documents'
 import { createAuth } from './auth'
 import { pullDocuments, pullRevisions, pushDocuments, restoreDocuments } from './cell-documents'
-import { findCell, openCell, startCell, type CellEnv } from './cell-storage'
+import { findCell, openCell, initializeCell, startCell, type CellEnv } from './cell-storage'
 
 const maxRequestLength = 3 * 1024 * 1024
 const json = (body: unknown, status = 200) =>
@@ -31,6 +31,7 @@ export function cellApi(route: 'status' | 'start' | 'documents') {
       if (route === 'status') return json({ exists: !!entry })
       if (!entry) return json({ message: 'Start your cell first' }, 409)
       const database = openCell(env, entry.cellDbId)
+      await initializeCell(database)
       if (method === 'GET') {
         const query = new URL(request.url).searchParams
         const history = query.get('history')

@@ -6,7 +6,7 @@ import {
 import type { Candidates } from '../src/core/validator'
 import { decode, findDocument, insertDocument, isRecord } from './cell-documents'
 import { pluginWriteGuard, type PluginScope } from './cell-plugins'
-import { attemptTableStatement, draftTableStatement, type CellDatabase } from './cell-storage'
+import { type CellDatabase } from './cell-storage'
 
 type Submitter = { tokenId: string; name: string }
 export type CellDraft = { id: string; type: string; fields: Candidates; source: string; created_at: string
@@ -37,7 +37,6 @@ export async function recordImportFailure(cell: CellDatabase, value: unknown, su
   if (typeof id !== 'string' || !idPattern.test(id) || typeof hash !== 'string' || !hashPattern.test(hash)
     || ![file, converter, version, stage, reason].every(entry => typeof entry === 'string' && entry.trim() && entry.length <= 2048)
     || firstFailure !== undefined && typeof firstFailure !== 'string') throw new Error('Invalid import failure')
-  await cell.batch([attemptTableStatement(cell)])
   const root = await failureRoot(cell, firstFailure, submitter, String(file))
   const data = { id, file, hash, converter, version, stage, reason, firstFailure: root ?? undefined }
   const encoded = canonicalFields(data)
@@ -57,7 +56,6 @@ export async function recordImportFailure(cell: CellDatabase, value: unknown, su
 }
 
 export async function listImportFailures(cell: CellDatabase): Promise<ImportFailure[]> {
-  await cell.batch([attemptTableStatement(cell)])
   const rows = await cell.rows(`SELECT payload FROM ${cell.table('import_attempts')} WHERE failed = 1 ORDER BY id`)
   return rows.map(row => JSON.parse(String(row.payload)))
 }
@@ -85,7 +83,6 @@ export async function proposeDraft(cell: CellDatabase, type: string, fields: Can
   if (!idPattern.test(id)) throw new Error('Invalid proposal ID')
   const conversion = candidate.conversion
   const at = new Date().toISOString()
-  await cell.batch([attemptTableStatement(cell), draftTableStatement(cell)])
   const root = await failureRoot(cell, conversion?.firstFailure, submitter, conversion?.file ?? '')
   const normalized = conversion ? { ...candidate, conversion: { ...conversion, firstFailure: root ?? undefined } } : candidate
   const encoded = canonicalFields({ fields, candidate: normalized, tokenId: submitter.tokenId })
@@ -113,8 +110,7 @@ export async function proposeDraft(cell: CellDatabase, type: string, fields: Can
 }
 
 export async function listDrafts(cell: CellDatabase) {
-  const [, result] = await cell.batch([
-    draftTableStatement(cell),
+  const [result] = await cell.batch([
     { sql: `SELECT * FROM ${cell.table('drafts')} ORDER BY created_at DESC, id DESC` },
   ])
   return Promise.all((result.results ?? []).map(parseDraft))
@@ -131,8 +127,7 @@ async function parseDraft(row: Record<string, unknown>): Promise<CellDraft> {
 }
 
 export async function discardDraft(cell: CellDatabase, id: string) {
-  const [, deleted] = await cell.batch([
-    draftTableStatement(cell),
+  const [deleted] = await cell.batch([
     { sql: `DELETE FROM ${cell.table('drafts')} WHERE id = ?`, params: [id] },
   ])
   return !!deleted.meta?.changes
@@ -140,8 +135,7 @@ export async function discardDraft(cell: CellDatabase, id: string) {
 
 export async function confirmDraft(cell: CellDatabase, id: string, actor: string, version: string,
   selected: string[], individual: string[], additional?: unknown) {
-  const [, result] = await cell.batch([
-    draftTableStatement(cell),
+  const [result] = await cell.batch([
     { sql: `SELECT * FROM ${cell.table('drafts')} WHERE id = ?`, params: [id] },
   ])
   const row = result.results?.[0]

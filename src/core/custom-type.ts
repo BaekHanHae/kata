@@ -1,5 +1,6 @@
+import { currentBuiltinTypes } from './builtin-types'
 import type { DocumentRecord } from './store'
-import { documentSchemas, validate, type Candidates, type Field } from './validator'
+import { validate, type Candidates, type Field } from './validator'
 
 export const customDefinitionType = '사용자 정의 타입'
 export const customDocumentType = '사용자 정의 문서'
@@ -7,19 +8,11 @@ export const customFieldKinds = ['word', 'text', 'number', 'date', 'status', 're
 export type CustomField = Field & { type: typeof customFieldKinds[number] }
 export type CustomDefinition = { key: string; revision: number; name: string; fields: CustomField[] }
 
-const required = (name: string, type: Field['type']): Field => ({ name, type, required: true })
-export const storageSchemas = [
-  ...documentSchemas,
-  { type_name: customDefinitionType, type_version: 1, page_budget_lines: 6, fields: [required('정의', 'object')] },
-  { type_name: customDocumentType, type_version: 1, page_budget_lines: 6,
-    fields: [required('타입정의', 'ref'), required('정의', 'object'), required('값', 'object')] },
-]
-
 export const objectValue = (value: unknown): Candidates | undefined =>
   value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Candidates : undefined
 
 export const normalizedName = (name: string) => name.trim().normalize('NFKC').toLowerCase()
-const reserved = new Set([...storageSchemas.map(schema => schema.type_name), '결재'].map(normalizedName))
+const reserved = new Set([...currentBuiltinTypes.filter(schema => schema.type_name !== '문서 개정').map(schema => schema.type_name), '결재'].map(normalizedName))
 const validName = (name: unknown): name is string => typeof name === 'string' && name === name.trim()
   && name.length > 0 && [...name].length <= 40 && !/[\r\n]/u.test(name)
 

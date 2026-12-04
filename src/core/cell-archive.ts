@@ -1,14 +1,14 @@
+import { builtinTypes, findBuiltinType } from './builtin-types'
 import { cellEvidenceIssue, tradeType, tradeValues, validReview } from './trade-review'
 import { tradeIssue } from './trade-relations'
 import type { DocumentRecord } from './store'
 import { canonicalFields, recordRefs } from './sync-documents'
-import { estimateSchema, invoiceSchema, previousTradeSchemas, validate } from './validator'
+import { estimateSchema, invoiceSchema, validate } from './validator'
 import { customDefinitionType, customDocumentType, customRecordIssues } from './custom-type'
-import { revisionData, revisionRecordIssues, revisionTransitionIssue, revisionType, storageSchemas } from './revision'
+import { revisionData, revisionRecordIssues, revisionTransitionIssue, revisionType } from './revision'
 
 const format = 'kata-cell'
 const version = 2
-const schemas = [...storageSchemas, ...previousTradeSchemas]
 const validId = /^[a-zA-Z0-9_-]{1,128}$/
 
 export type ImportFailure = {
@@ -30,8 +30,7 @@ function isTimestamp(value: unknown): value is string {
 
 export function createCellArchive(records: DocumentRecord[]) {
   const documents = records.map(({ id, type, fields, createdAt, updatedAt, review, typeVersion }) => {
-    const schema = schemas.find(item => item.type_name === type && item.type_version ===
-      (typeVersion ?? (tradeType(type) ? (review ? 2 : 1) : 1)))
+    const schema = findBuiltinType(type, typeVersion ?? (tradeType(type) ? (review ? 2 : 1) : 1))
     if (!schema) throw new Error('Unsupported stored document type')
     const values = Object.fromEntries(schema.fields
       .filter(field => Object.hasOwn(fields, field.name))
@@ -41,7 +40,7 @@ export function createCellArchive(records: DocumentRecord[]) {
   return {
     format,
     version,
-    types: schemas.filter(schema => documents.some(document => document.type === schema.type_name
+    types: builtinTypes.filter(schema => documents.some(document => document.type === schema.type_name
       && document.typeVersion === schema.type_version)),
     // Superseded records are included with their original revision links.
     documents,
@@ -92,7 +91,7 @@ export function prepareArchiveImport(text: string) {
       failures.push({ ...item, reason: 'duplicate' })
       continue
     }
-    const schema = schemas.find(item => item.type_name === data.type && item.type_version === data.typeVersion)
+    const schema = typeof data.typeVersion === 'number' && findBuiltinType(data.type, data.typeVersion)
     if (!schema || schema.type_version !== data.typeVersion || !definitions.has(canonicalFields(schema))) {
       failures.push({ ...item, reason: 'schema', details: data.type })
       continue

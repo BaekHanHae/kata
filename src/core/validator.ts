@@ -1,7 +1,4 @@
-import workOrder from '../../schema-work-order.json'
-import project from '../../schema-project.json'
-import estimate from '../../schema-estimate.json'
-import invoice from '../../schema-invoice.json'
+import { requireBuiltinType } from './builtin-types'
 
 export type FieldType = 'word' | 'person' | 'date' | 'status' | 'list' | 'ref' | 'text' | 'items' | 'number' | 'object'
 export type Field = {
@@ -11,17 +8,11 @@ export type Field = {
   values?: readonly string[]
 }
 
-export const workOrderSchema = { ...workOrder, fields: workOrder.fields as Field[] }
-export const projectSchema = { ...project, fields: project.fields as Field[] }
-export const previousTradeSchemas = [estimate, invoice].map(schema => ({ ...schema, fields: schema.fields as Field[] }))
-const tax: Field = { name: '소비세', type: 'number', required: false }
-export const estimateSchema = { ...estimate, type_version: 2, fields: [...estimate.fields as Field[], tax] }
-export const invoiceSchema = { ...invoice, type_version: 2, fields: [
-  ...invoice.fields.map(field => field.name === '상태' ? { ...field, values: [...(field.values ?? []), '취소'] } : field) as Field[],
-  tax, { name: '거래근거', type: 'ref', required: false }, { name: '원청구', type: 'ref', required: false },
-  { name: '견적개정', type: 'ref', required: false },
-  { name: '연결사유', type: 'text', required: false },
-] as Field[] }
+export const workOrderSchema = requireBuiltinType('작업지시', 1)
+export const projectSchema = requireBuiltinType('프로젝트 개요', 1)
+export const estimateSchema = requireBuiltinType('견적서', 2)
+export const invoiceSchema = requireBuiltinType('청구서', 2)
+export const previousTradeSchemas = [requireBuiltinType('견적서', 1), requireBuiltinType('청구서', 1)]
 export const draftSchemas = { workOrder: workOrderSchema, estimate: estimateSchema, invoice: invoiceSchema }
 export const documentSchemas = [...Object.values(draftSchemas), projectSchema]
 export type DraftType = keyof typeof draftSchemas

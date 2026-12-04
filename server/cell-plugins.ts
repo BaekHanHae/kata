@@ -3,7 +3,7 @@ import {
 } from '../src/core/plugin-store'
 import { canonicalFields } from '../src/core/sync-documents'
 import { estimateSchema } from '../src/core/validator'
-import { attemptTableStatement, findCell, openCell, type CellDatabase, type CellEnv } from './cell-storage'
+import { findCell, openCell, type CellDatabase, type CellEnv } from './cell-storage'
 
 const pageSize = 50
 const uuid = '[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}'
@@ -13,19 +13,6 @@ const hex = (bytes: Uint8Array) => Array.from(bytes, byte => byte.toString(16).p
 const digest = async (value: string) => hex(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))))
 
 export class PluginStoreError extends Error {}
-
-export async function ensurePluginStore(cell: CellDatabase) {
-  const table = cell.table('plugin_registrations')
-  await cell.batch([
-    { sql: `CREATE TABLE IF NOT EXISTS ${table} (
-      id TEXT PRIMARY KEY, plugin_id TEXT NOT NULL, release_version TEXT NOT NULL, release_hash TEXT NOT NULL,
-      manifest TEXT NOT NULL, registered_by TEXT NOT NULL, registered_at TEXT NOT NULL,
-      active INTEGER NOT NULL DEFAULT 0, activated_by TEXT, activated_at TEXT, deactivated_by TEXT, deactivated_at TEXT,
-      review_checks TEXT, credential_id TEXT, credential_hash TEXT, UNIQUE(plugin_id, release_version)
-    )` },
-    { sql: `CREATE UNIQUE INDEX IF NOT EXISTS ${table}_active ON ${table}(plugin_id) WHERE active = 1` },
-  ])
-}
 
 function catalogRelease(manifest: Manifest, hash: string) {
   return pluginCatalog.find(release => release.releaseHash === hash && supportsRelease(manifest)
@@ -49,7 +36,6 @@ async function findRegistration(cell: CellDatabase, id: string) {
 }
 
 export async function listPlugins(cell: CellDatabase, after = '') {
-  await ensurePluginStore(cell)
   const rows = await cell.rows(`SELECT * FROM ${cell.table('plugin_registrations')} WHERE id > ? ORDER BY id LIMIT 51`, [after])
   const registrations = rows.slice(0, pageSize).map(row => registration(cell, row))
   return { catalog: pluginCatalog, registrations, next: rows.length > pageSize ? registrations.at(-1)?.id : undefined }
@@ -62,7 +48,6 @@ export async function registerPlugin(cell: CellDatabase, actor: string, manifest
     throw new PluginStoreError('릴리스·계약·대상 타입이 카탈로그와 일치해야 합니다 / Match the catalog release, contract and target type.')
   }
   const { id, version } = result.manifest
-  await ensurePluginStore(cell)
   const table = cell.table('plugin_registrations')
   const [, , selected] = await cell.batch([
     // Pre-T04 cells can still have only estimate v1. Add the existing built-in v2 definition without rewriting documents.
@@ -81,7 +66,6 @@ export async function registerPlugin(cell: CellDatabase, actor: string, manifest
 export async function activatePlugin(cell: CellDatabase, actor: string, id: string, checks: unknown) {
   if (!uuidPattern.test(id) || !Array.isArray(checks) || checks.length !== reviewChecks.length
     || !reviewChecks.every(check => checks.includes(check))) throw new PluginStoreError('incomplete-verification')
-  await ensurePluginStore(cell)
   const current = await findRegistration(cell, id)
   if (!current.compatible) throw new PluginStoreError('incompatible-release')
   const type = current.manifest.targetTypes[0]
@@ -101,7 +85,6 @@ export async function activatePlugin(cell: CellDatabase, actor: string, id: stri
 
 export async function deactivatePlugin(cell: CellDatabase, actor: string, id: string) {
   if (!uuidPattern.test(id)) throw new PluginStoreError('registration-not-found')
-  await ensurePluginStore(cell)
   await cell.batch([{ sql: `UPDATE ${cell.table('plugin_registrations')}
     SET active=0,deactivated_by=?,deactivated_at=?,credential_id=NULL,credential_hash=NULL WHERE id=? AND active=1`,
     params: [actor, new Date().toISOString(), id] }])
@@ -110,7 +93,6 @@ export async function deactivatePlugin(cell: CellDatabase, actor: string, id: st
 
 export async function issuePluginCredential(cell: CellDatabase, userId: string, id: string) {
   if (!accountKey.test(userId) || !uuidPattern.test(id)) throw new PluginStoreError('registration-not-found')
-  await ensurePluginStore(cell)
   const current = await findRegistration(cell, id)
   if (!current.active || !current.compatible) throw new PluginStoreError('registration-inactive')
   const token = 'kata_plugin.' + userId + '.' + id + '.' + hex(crypto.getRandomValues(new Uint8Array(32)))
@@ -132,7 +114,9 @@ export function pluginWriteGuard(cell: CellDatabase, scope?: PluginScope) {
 }
 
 export async function readPluginScope(cell: CellDatabase, registrationId: string, token: string) {
-  await ensurePluginStore(cell)
+  const table = cell.table('plugin_registrations')
+  if (!(await cell.rows("SELECT name FROM sqlite_schema WHERE type = 'table' AND name = ?", [table])).length) return
+
   const hash = await digest(token)
   const [row] = await cell.rows(`SELECT * FROM ${cell.table('plugin_registrations')}
     WHERE id=? AND credential_hash=? AND active=1`, [registrationId, hash])
@@ -155,10 +139,8 @@ export async function authenticatePlugin(env: CellEnv, authorization: string | n
 
 export async function listPluginAttempts(cell: CellDatabase, id: string, after = '') {
   if (!uuidPattern.test(id) || after && !uuidPattern.test(after)) throw new PluginStoreError('invalid-attempt-list')
-  await ensurePluginStore(cell)
   const current = await findRegistration(cell, id)
   const attempts = cell.table('import_attempts')
-  await cell.batch([attemptTableStatement(cell)])
   const rows = await cell.rows(`SELECT a.*, d.created_at AS draft_at, c.created_at AS document_at
     FROM ${attempts} AS a LEFT JOIN ${cell.table('drafts')} AS d ON d.id=a.id
     LEFT JOIN ${cell.table('documents')} AS c ON c.id=a.id

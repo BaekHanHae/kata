@@ -4,7 +4,7 @@ import { CallToolRequestSchema, ErrorCode, ListToolsRequestSchema, McpError, typ
 import { draftSchemas, type FieldIssue } from '../src/core/validator'
 import { fieldIssues, isRecord, readTypedDocuments, referenceIssues } from './cell-documents'
 import { parseCandidate, proposeDraft, recordImportFailure } from './cell-drafts'
-import { findCell, openCell, type CellDatabase, type CellEnv } from './cell-storage'
+import { findCell, openCell, initializeCell, type CellDatabase, type CellEnv } from './cell-storage'
 import { authenticatePlugin, type PluginScope } from './cell-plugins'
 import { authenticateCellToken } from './cell-tokens'
 
@@ -159,6 +159,7 @@ export async function serveCellMcp({ request, env }: { request: Request; env: Ce
     if (raw.byteLength > maxRequestSize) return json('Request too large', 413)
     const boundedRequest = new Request(request.url, { method: 'POST', headers: request.headers, body: raw })
     const server = new Server({ name: 'kata-cell', version: '1.0.0' }, { capabilities: { tools: {} } })
+    await initializeCell(cell)
     addTools(server, cell, submitter, plugin?.scope)
     const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })
     await server.connect(transport)

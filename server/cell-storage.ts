@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/d1'
-import { documentSchemas } from '../src/core/validator'
+import { initializeCell } from './cell-migrations'
+export { initializeCell }
 import { cells } from './accounts-schema'
 import type { AuthEnv } from './auth'
 
@@ -48,7 +49,7 @@ async function cloudDatabase(env: CellEnv, name: string) {
   }
 }
 
-type Table = 'types' | 'documents' | 'relations' | 'index_values' | 'events' | 'drafts' | 'import_attempts' | 'plugin_registrations'
+type Table = 'types' | 'documents' | 'relations' | 'index_values' | 'events' | 'drafts' | 'import_attempts' | 'plugin_registrations' | 'schema_migrations'
 
 export function openCell(env: CellEnv, id: string) {
   const local = /^local_[0-9a-f]{48}$/.test(id) ? env.LOCAL_CELLS_DB : undefined
@@ -73,37 +74,6 @@ export function openCell(env: CellEnv, id: string) {
 
 export type CellDatabase = ReturnType<typeof openCell>
 
-export function draftTableStatement(cell: CellDatabase) {
-  return { sql: `CREATE TABLE IF NOT EXISTS ${cell.table('drafts')} (
-    id TEXT PRIMARY KEY NOT NULL, type TEXT NOT NULL, fields TEXT NOT NULL,
-    source TEXT NOT NULL, created_at TEXT NOT NULL
-  )` }
-}
-
-export function attemptTableStatement(cell: CellDatabase) {
-  return { sql: `CREATE TABLE IF NOT EXISTS ${cell.table('import_attempts')} (
-    id TEXT PRIMARY KEY, token_id TEXT NOT NULL, payload TEXT NOT NULL, first_failure TEXT, failed INTEGER NOT NULL
-  )` }
-}
-
-export async function initializeCell(cell: CellDatabase) {
-  const { table, batch } = cell
-  const types = table('types'), documents = table('documents'), relations = table('relations')
-  await batch([
-    draftTableStatement(cell),
-    { sql: `CREATE TABLE IF NOT EXISTS ${types} (name TEXT NOT NULL, version INTEGER NOT NULL, schema TEXT NOT NULL, PRIMARY KEY (name, version))` },
-    { sql: `CREATE TABLE IF NOT EXISTS ${documents} (id TEXT PRIMARY KEY NOT NULL, type TEXT NOT NULL, type_version INTEGER NOT NULL, fields TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, FOREIGN KEY (type, type_version) REFERENCES ${types}(name, version))` },
-    { sql: `CREATE TABLE IF NOT EXISTS ${relations} (from_doc TEXT NOT NULL REFERENCES ${documents}(id), field TEXT NOT NULL, to_doc TEXT NOT NULL REFERENCES ${documents}(id), PRIMARY KEY (from_doc, field))` },
-    { sql: `CREATE INDEX IF NOT EXISTS ${relations}_target_idx ON ${relations}(to_doc)` },
-    { sql: `CREATE TABLE IF NOT EXISTS ${table('index_values')} (doc_id TEXT NOT NULL REFERENCES ${documents}(id), field TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY (doc_id, field))` },
-    { sql: `CREATE TABLE IF NOT EXISTS ${table('events')} (id TEXT PRIMARY KEY NOT NULL, doc_id TEXT NOT NULL REFERENCES ${documents}(id), revision INTEGER NOT NULL, field TEXT, old_value TEXT, new_value TEXT, actor TEXT NOT NULL, created_at TEXT NOT NULL)` },
-    ...documentSchemas.map(schema => ({
-      sql: `INSERT INTO ${types} (name, version, schema) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`,
-      params: [schema.type_name, String(schema.type_version), JSON.stringify(schema)],
-    })),
-  ])
-}
-
 function registry(env: CellEnv) {
   if (!env.ACCOUNTS_DB) throw new Error('Cell registry unavailable')
   return drizzle(env.ACCOUNTS_DB)
@@ -115,7 +85,11 @@ export async function findCell(env: CellEnv, userId: string) {
 }
 
 export async function startCell(env: CellEnv, userId: string) {
-  if (await findCell(env, userId)) return false
+  const existing = await findCell(env, userId)
+  if (existing) {
+    await initializeCell(openCell(env, existing.cellDbId))
+    return false
+  }
   const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(userId))
   const key = Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('').slice(0, 48)
   const id = env.LOCAL_CELLS_DB ? `local_${key}` : await cloudDatabase(env, `kata-cell-${key}`)

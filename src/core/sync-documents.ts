@@ -1,7 +1,8 @@
+import { findBuiltinType } from './builtin-types'
 import { cellEvidence, stable as canonicalFields, type Review } from './trade-review'
 import type { DocumentRecord } from './store'
 import { customDocumentDetails, customDocumentType } from './custom-type'
-import { revisionData, revisionType, storageSchemas } from './revision'
+import { revisionData, revisionType } from './revision'
 
 export const localSeedId = 'project-kata'
 // Each submitted record may use several D1 requests to look up and write its relations.
@@ -22,7 +23,7 @@ export type PushResult = {
 }
 
 export function documentRefs(type: string, fields: DocumentRecord['fields']): { field: string; to: string }[] {
-  const schema = storageSchemas.find(item => item.type_name === type)
+  const schema = findBuiltinType(type)
   const refs = (schema?.fields ?? []).flatMap(({ name, type }) => {
     const value = fields[name]
     return type === 'ref' && typeof value === 'string' && value.startsWith('doc:')

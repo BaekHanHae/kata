@@ -1,0 +1,16 @@
+{
+  "basic": [
+    "CREATE TABLE IF NOT EXISTS drafts (\n    id TEXT PRIMARY KEY NOT NULL, type TEXT NOT NULL, fields TEXT NOT NULL,\n    source TEXT NOT NULL, created_at TEXT NOT NULL\n  )",
+    "CREATE TABLE IF NOT EXISTS types (name TEXT NOT NULL, version INTEGER NOT NULL, schema TEXT NOT NULL, PRIMARY KEY (name, version))",
+    "CREATE TABLE IF NOT EXISTS documents (id TEXT PRIMARY KEY NOT NULL, type TEXT NOT NULL, type_version INTEGER NOT NULL, fields TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, FOREIGN KEY (type, type_version) REFERENCES types(name, version))",
+    "CREATE TABLE IF NOT EXISTS relations (from_doc TEXT NOT NULL REFERENCES documents(id), field TEXT NOT NULL, to_doc TEXT NOT NULL REFERENCES documents(id), PRIMARY KEY (from_doc, field))",
+    "CREATE INDEX IF NOT EXISTS relations_target_idx ON relations(to_doc)",
+    "CREATE TABLE IF NOT EXISTS index_values (doc_id TEXT NOT NULL REFERENCES documents(id), field TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY (doc_id, field))",
+    "CREATE TABLE IF NOT EXISTS events (id TEXT PRIMARY KEY NOT NULL, doc_id TEXT NOT NULL REFERENCES documents(id), revision INTEGER NOT NULL, field TEXT, old_value TEXT, new_value TEXT, actor TEXT NOT NULL, created_at TEXT NOT NULL)"
+  ],
+  "optional": [
+    "CREATE TABLE IF NOT EXISTS import_attempts (\n    id TEXT PRIMARY KEY, token_id TEXT NOT NULL, payload TEXT NOT NULL, first_failure TEXT, failed INTEGER NOT NULL\n  )",
+    "CREATE TABLE IF NOT EXISTS plugin_registrations (\n      id TEXT PRIMARY KEY, plugin_id TEXT NOT NULL, release_version TEXT NOT NULL, release_hash TEXT NOT NULL,\n      manifest TEXT NOT NULL, registered_by TEXT NOT NULL, registered_at TEXT NOT NULL,\n      active INTEGER NOT NULL DEFAULT 0, activated_by TEXT, activated_at TEXT, deactivated_by TEXT, deactivated_at TEXT,\n      review_checks TEXT, credential_id TEXT, credential_hash TEXT, UNIQUE(plugin_id, release_version)\n    )",
+    "CREATE UNIQUE INDEX IF NOT EXISTS plugin_registrations_active ON plugin_registrations(plugin_id) WHERE active = 1"
+  ]
+}
