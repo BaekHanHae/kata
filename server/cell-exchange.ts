@@ -10,7 +10,10 @@ function local(record: CloudDocument): DocumentRecord {
   return { ...record, createdAt: record.created_at, updatedAt: record.updated_at }
 }
 
-export async function d1ExchangeStore(cell: CellDatabase): Promise<ExchangeStore> {
+export async function d1ExchangeStore(cell: CellDatabase, journal?: {
+  prepare(version: string, next: string): Promise<void>
+  finish(next: string): Promise<void>
+}): Promise<ExchangeStore> {
   await initializeCell(cell)
   const table = cell.table('document_exchange')
   await cell.batch([{ sql: `INSERT INTO ${table} (id, version, state) VALUES (1, ?, ?)
@@ -35,10 +38,12 @@ export async function d1ExchangeStore(cell: CellDatabase): Promise<ExchangeStore
     },
     async commit(version, state, document) {
       const next = crypto.randomUUID()
+      await journal?.prepare(version, next)
       const serialized = JSON.stringify(state)
       if (!document) {
         const [result] = await cell.batch([{ sql: `UPDATE ${table} SET version = ?, state = ? WHERE id = 1 AND version = ?`,
           params: [next, serialized, version] }])
+        if (result.meta?.changes) await journal?.finish(next)
         return !!result.meta?.changes
       }
       const draft = decode({ ...document, created_at: document.createdAt, updated_at: document.updatedAt })
@@ -46,6 +51,7 @@ export async function d1ExchangeStore(cell: CellDatabase): Promise<ExchangeStore
       const result = await insertDocument(cell, draft, undefined, false, { version, next, state: serialized })
       if (result.status === 'conflict' && result.reason === 'exchange-version') return false
       if (result.status !== 'inserted') throw new Error(result.reason ?? 'exchange-write')
+      await journal?.finish(next)
       return true
     },
   }

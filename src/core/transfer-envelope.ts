@@ -50,6 +50,28 @@ export async function generateTransferKey(address = crypto.randomUUID(), version
   }
 }
 
+export type StoredTransferKey = { publicKey: PublicTransferKey; signing: JsonWebKey; encryption: JsonWebKey; recovery?: string }
+
+export async function generateStoredTransferKey(address: string, version: number): Promise<StoredTransferKey> {
+  const signing = await crypto.subtle.generateKey({ name: 'ECDSA', ...p256 }, true, ['sign', 'verify'])
+  const encryption = await crypto.subtle.generateKey({ name: 'ECDH', ...p256 }, true, ['deriveBits'])
+  const material = { address, version,
+    signing: base64(await crypto.subtle.exportKey('raw', signing.publicKey)),
+    encryption: base64(await crypto.subtle.exportKey('raw', encryption.publicKey)) }
+  return { publicKey: { ...material, fingerprint: await reviewVersion(material) },
+    signing: await crypto.subtle.exportKey('jwk', signing.privateKey),
+    encryption: await crypto.subtle.exportKey('jwk', encryption.privateKey),
+    recovery: base64(crypto.getRandomValues(new Uint8Array(32))) }
+}
+
+export async function openStoredTransferKey(stored: StoredTransferKey): Promise<TransferKey> {
+  const [signing, encryption] = await Promise.all([
+    crypto.subtle.importKey('jwk', stored.signing, { name: 'ECDSA', ...p256 }, false, ['sign']),
+    crypto.subtle.importKey('jwk', stored.encryption, { name: 'ECDH', ...p256 }, false, ['deriveBits']),
+  ])
+  return { publicKey: stored.publicKey, signing, encryption }
+}
+
 async function boxKey(secret: CryptoKey, publicBytes: string, header: unknown, salt: Uint8Array<ArrayBuffer>) {
   const key = await crypto.subtle.importKey('raw', bytes(publicBytes, 65), { name: 'ECDH', ...p256 }, false, [])
   const shared = await crypto.subtle.deriveBits({ name: 'ECDH', public: key }, secret, 256)
@@ -141,4 +163,34 @@ export async function readTransfer(file: string, recipient: TransferKey,
     throw new Error('invalid-signature')
   }
   return { payload, hash, sender }
+}
+
+
+const recoveryFormat = 'kata-exchange-recovery'
+
+export async function protectExchangeRecovery(stored: StoredTransferKey, checkpoint: string, state: unknown) {
+  if (!stored.recovery) throw new Error('recovery-key-unavailable')
+  const iv = crypto.getRandomValues(new Uint8Array(12))
+  const header = { format: recoveryFormat, version: 1, address: stored.publicKey.address, key: stored.publicKey.version,
+    checkpoint, iv: base64(iv) }
+  const secret = await crypto.subtle.importKey('raw', bytes(stored.recovery, 32), 'AES-GCM', false, ['encrypt'])
+  const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: utf8.encode(stable(header)) },
+    secret, utf8.encode(stable(state)))
+  const file = stable({ header, ciphertext: base64(ciphertext) })
+  if (utf8.encode(file).length > maxBytes) throw new Error('file-too-large')
+  return file
+}
+
+export async function openExchangeRecovery(stored: StoredTransferKey, checkpoint: string, file: string): Promise<unknown> {
+  if (!stored.recovery) throw new Error('recovery-key-unavailable')
+  const { header, ciphertext } = parseCanonical<{
+    header: { format: string; version: number; address: string; key: number; checkpoint: string; iv: string };
+    ciphertext: string
+  }>(file)
+  if (header?.format !== recoveryFormat || header.version !== 1 || header.address !== stored.publicKey.address
+    || header.key !== stored.publicKey.version || header.checkpoint !== checkpoint) throw new Error('recovery-checkpoint-mismatch')
+  const secret = await crypto.subtle.importKey('raw', bytes(stored.recovery, 32), 'AES-GCM', false, ['decrypt'])
+  const plaintext = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes(header.iv, 12),
+    additionalData: utf8.encode(stable(header)) }, secret, bytes(ciphertext))
+  return parseCanonical(decode.decode(plaintext))
 }

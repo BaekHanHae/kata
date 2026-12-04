@@ -1,5 +1,6 @@
 import { InvalidCellArchiveError } from '../src/core/cell-archive'
 import { syncBatchSize } from '../src/core/sync-documents'
+import { restoreWhileExchangeLocked } from './exchange-session'
 import { createAuth } from './auth'
 import { pullDocuments, pullRevisions, pushDocuments, restoreDocuments } from './cell-documents'
 import { findCell, openCell, initializeCell, startCell, type CellEnv } from './cell-storage'
@@ -51,7 +52,7 @@ export function cellApi(route: 'status' | 'start' | 'documents') {
       const raw = await request.text()
       if (raw.length > maxRequestLength) return json({ message: 'Request too large' }, 413)
       if (new URL(request.url).searchParams.get('archive') === '1') {
-        try { return json(await restoreDocuments(database, raw)) }
+        try { return json(await restoreWhileExchangeLocked(env.ACCOUNTS_DB!, userId, () => restoreDocuments(database, raw))) }
         catch (error) {
           if (error instanceof InvalidCellArchiveError) return json({ message: 'Invalid cell archive' }, 400)
           throw error

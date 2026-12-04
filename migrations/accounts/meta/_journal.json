@@ -29,6 +29,13 @@
       "when": 1796381009324,
       "tag": "0003_transfer_keys",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1796383459947,
+      "tag": "0004_exchange_owners",
+      "breakpoints": true
     }
   ]
 }

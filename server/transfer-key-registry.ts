@@ -12,7 +12,7 @@ export function transferKeyRegistry(db: NonNullable<CellEnv['ACCOUNTS_DB']>) {
       return entry
     },
     // Callers bind this address to the already authorized local cell before publishing.
-    async publish(key: PublicTransferKey, expectedVersion?: number) {
+    async publish(key: PublicTransferKey, expectedVersion?: number, reopen = false) {
       const { address, version, signing, encryption, fingerprint } = key
       const validAddress = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(address)
       if (!validAddress || version !== (expectedVersion ?? 0) + 1
@@ -26,12 +26,13 @@ export function transferKeyRegistry(db: NonNullable<CellEnv['ACCOUNTS_DB']>) {
         SELECT ?, ?, ?, ?, ? WHERE
         ${expectedVersion === undefined
     ? 'NOT EXISTS (SELECT 1 FROM transfer_keys WHERE address = ?)'
+    : reopen ? 'EXISTS (SELECT 1 FROM transfer_keys WHERE address = ? AND version = ? AND closed_at IS NOT NULL)'
     : 'EXISTS (SELECT 1 FROM transfer_keys WHERE address = ? AND version = ? AND closed_at = ?)'}`)
       const closedAt = new Date().toISOString() + '/' + crypto.randomUUID()
       const values = [address, version, signing, encryption, fingerprint, address]
       const rows = await db.batch(expectedVersion === undefined
         ? [insert.bind(...values)]
-        : [
+        : reopen ? [insert.bind(...values, expectedVersion)] : [
             db.prepare('UPDATE transfer_keys SET closed_at = ? WHERE address = ? AND version = ? AND closed_at IS NULL')
               .bind(closedAt, address, expectedVersion),
             insert.bind(...values, expectedVersion, closedAt),

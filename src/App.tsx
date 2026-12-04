@@ -5,6 +5,7 @@ import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useRef, use
 import { Button } from '@/components/ui/button'
 import { AccountChip, AccountSettings, AuthForm, accountLabels } from './components/account'
 import { PluginStore } from './components/plugin-store'
+import { DocumentExchangePanel } from './components/document-exchange-panel'
 import { CellTransfer } from './components/cell-transfer'
 import { LibraryImport } from './components/library-import'
 import { QuoteExport } from './components/quote-export'
@@ -645,6 +646,7 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
         {settingsSection && <>
           <AccountSettings session={session} locale={locale} focusOnOpen={settingsSection === 'account'} onSignedIn={onSignedIn} />
           {accountId && cellSync.state.exists && <>
+            <DocumentExchangePanel key={accountId} accountId={accountId} documents={visibleRecords} onConfirmed={cellSync.sync} />
             <CellTokens accountId={accountId} locale={locale} />
             <PluginStore key={accountId} accountId={accountId} locale={locale} />
             <LibraryImport key={accountId} accountId={accountId} locale={locale} onApplied={cellSync.sync} />

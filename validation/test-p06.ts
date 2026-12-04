@@ -30,6 +30,7 @@ function database() {
           },
           async first() { return sqlite.prepare(sql).get(...params) ?? null },
           async run() { return this.execute() },
+          async all() { return this.execute() },
         }
       },
     }
@@ -267,4 +268,114 @@ test('previews are read-only and stale permissions and pending revocation stop w
   await assert.rejects(f.B.decide(received.id, approval.confirmation, checked), /invite-revoked/)
   const [count] = await f.cell.rows(`SELECT count(*) AS count FROM ${f.cell.table('documents')}`)
   assert.equal(count.count, 0)
+})
+
+test('product exchange serializes account revocation and restores a missing rejected ledger at the current checkpoint', async () => {
+  const { runExchangeSession, restoreWhileExchangeLocked, withExchangeLock } = await import('../server/exchange-session')
+  const { decode, insertDocument, restoreDocuments } = await import('../server/cell-documents')
+  const { buildReview, reviewVersion } = await import('../src/core/trade-review')
+  const { createCellArchive } = await import('../src/core/cell-archive')
+  const accounts = database()
+  for (const migration of ['0000_accounts', '0001_cells', '0003_transfer_keys', '0004_exchange_owners']) {
+    accounts.sqlite.exec(readFileSync(new URL('../migrations/accounts/' + migration + '.sql', import.meta.url), 'utf8'))
+  }
+  const local = database()
+  const env: CellEnv = { ACCOUNTS_DB: accounts.db as unknown as CellEnv['ACCOUNTS_DB'],
+    LOCAL_CELLS_DB: local.db as unknown as CellEnv['LOCAL_CELLS_DB'] }
+  const a = openCell(env, 'local_' + 'a'.repeat(48))
+  const b = openCell(env, 'local_' + 'b'.repeat(48))
+  for (const [user, cell] of [['fixture-a', a], ['fixture-b', b]] as const) {
+    accounts.sqlite.prepare('INSERT INTO user (id, name, email, created_at, updated_at) VALUES (?, ?, ?, 0, 0)')
+      .run(user, user, user + '@invalid.example')
+    accounts.sqlite.prepare('INSERT INTO cells (user_id, cell_db_id, created_at) VALUES (?, ?, 0)').run(user, cell.id)
+  }
+  const session = async () => {}
+  const A = (action: string, input = {}) => runExchangeSession(env, 'fixture-a', a, { ...input, action }, session) as Promise<any>
+  const B = (action: string, input = {}) => runExchangeSession(env, 'fixture-b', b, { ...input, action }, session) as Promise<any>
+  const aKey = await A('register')
+  const bKey = await B('register')
+  assert.equal(aKey.recovery, undefined)
+  assert.equal(bKey.version, 1)
+  const qr = await import('qrcode')
+  await A('contact', { peer: bKey.address, fingerprint: bKey.fingerprint })
+  await B('contact', { peer: aKey.address, fingerprint: aKey.fingerprint })
+  const book = evidence('견적서', quote, 'product-source')
+  const document = decode({ id: crypto.randomUUID(), type: '견적서', typeVersion: 2, fields: quote,
+    created_at: at, updated_at: at, review: buildReview('견적서', quote, { evidence: book }, Object.keys(book),
+      [], 'fixture-a', at, await reviewVersion(quote)) })
+  if (typeof document === 'string') assert.fail(document)
+  assert.equal((await insertDocument(a, document)).status, 'inserted')
+  const code = (await B('invite', { peer: aKey.address, type: '견적서' })).code
+  const matrix = qr.create(code)
+  assert.equal(matrix.segments.map((segment: { data: { toString(): string } }) => Buffer.from(segment.data as unknown as Uint8Array).toString('utf8')).join(''), code)
+  assert.equal((await B('status')).invites[0].status, 'issued')
+  const send = { id: document.id, revision: 'base', peer: bKey.address, code, selected: Object.keys(quote).filter(name => name !== '메모') }
+  const preview = await A('preview', send)
+  const { file } = await A('seal', { ...send, confirmation: preview.confirmation })
+  const old = await (await d1ExchangeStore(b)).read()
+  const { file: oldBackup } = await B('backup-journal')
+  const received = await B('receive', { file })
+  assert.equal((await B('status')).invites[0].status, 'consumed')
+  const review = await B('inspect', { id: received.id })
+  assert.equal((await B('decide', { id: received.id, confirmation: review.confirmation })).status, 'rejected')
+  const second = { ...document, id: crypto.randomUUID() }
+  assert.equal((await insertDocument(a, second)).status, 'inserted')
+  const nextCode = (await B('invite', { peer: aKey.address, type: '견적서' })).code
+  const nextSend = { ...send, id: second.id, code: nextCode }
+  const nextPreview = await A('preview', nextSend)
+  const { file: nextFile } = await A('seal', { ...nextSend, confirmation: nextPreview.confirmation })
+  const nextReceived = await B('receive', { file: nextFile })
+  const nextReview = await B('inspect', { id: nextReceived.id })
+  const extra = evidence('견적서', nextReview.fields, 'receiver')
+  const confirm = await B('inspect', { id: nextReceived.id, evidence: extra })
+  await B('revoke', { id: nextCode })
+  await assert.rejects(B('decide', { id: nextReceived.id, confirmation: confirm.confirmation, evidence: extra }), /invite-revoked/)
+  const third = { ...document, id: crypto.randomUUID() }
+  assert.equal((await insertDocument(a, third)).status, 'inserted')
+  const thirdCode = (await B('invite', { peer: aKey.address, type: '견적서' })).code
+  const thirdSend = { ...send, id: third.id, code: thirdCode }
+  const thirdPreview = await A('preview', thirdSend)
+  const { file: thirdFile } = await A('seal', { ...thirdSend, confirmation: thirdPreview.confirmation })
+  const thirdReceived = await B('receive', { file: thirdFile })
+  const thirdDraft = await B('inspect', { id: thirdReceived.id })
+  const thirdEvidence = evidence('견적서', thirdDraft.fields, 'independent')
+  const thirdApproval = await B('inspect', { id: thirdReceived.id, evidence: thirdEvidence })
+  const [draftCount] = await b.rows(`SELECT count(*) AS count FROM ${b.table('documents')}`)
+  assert.equal(draftCount.count, 0)
+  assert.equal((await B('decide', { id: thirdReceived.id, evidence: thirdEvidence,
+    confirmation: thirdApproval.confirmation })).status, 'confirmed')
+  const confirmedStatus = (await B('status')).incoming.find((item: { id: string }) => item.id === thirdReceived.id)
+  assert.equal(confirmedStatus.confirmer, 'fixture-b')
+  assert.ok(confirmedStatus.localId)
+  assert.ok(confirmedStatus.confirmationVersion)
+  const keys = await A('rotate')
+  assert.equal(keys.version, 2)
+  await assert.rejects(B('decide', { id: nextReceived.id, confirmation: nextReview.confirmation }), /transfer-key-unavailable/)
+  const readState = await B('status')
+  assert.equal(readState.incoming[0].approval.version, document.review!.version)
+  assert.equal(readState.incoming[0].status, 'rejected')
+  assert.equal((await A('status')).outgoing[0].localId, document.id)
+  const [before] = await b.rows(`SELECT count(*) AS count FROM ${b.table('documents')}`)
+  assert.equal(before.count, 1)
+  const archive = JSON.stringify(createCellArchive([]))
+  await restoreWhileExchangeLocked(env.ACCOUNTS_DB!, 'fixture-b', () => restoreDocuments(b, archive))
+  await assert.rejects(B('receive', { file }), /reconciliation-required/)
+  await B('reconcile')
+  const { file: latest } = await B('backup-journal')
+  // Model a physical rollback of the transfer tables while keeping the account authority current.
+  await b.batch([{ sql: `UPDATE ${b.table('document_exchange')} SET version = ?, state = ? WHERE id = 1`,
+    params: [old.version, JSON.stringify(old.state)] }])
+  await assert.rejects(B('receive', { file }), /checkpoint-mismatch/)
+  await assert.rejects(B('recover-journal', { file: oldBackup }), /recovery-checkpoint-mismatch/)
+  await B('recover-journal', { file: latest })
+  assert.deepEqual((await B('status')).invites.map((item: { status: string }) => item.status), ['consumed', 'revoked', 'consumed'])
+  assert.equal((await B('status')).incoming.length, 3)
+  const mapping = (await B('status')).incoming.find((item: { id: string }) => item.id === thirdReceived.id)
+  assert.equal(mapping.localId, confirmedStatus.localId)
+  assert.equal(mapping.confirmationVersion, confirmedStatus.confirmationVersion)
+  assert.equal((await B('status')).incoming[0].status, 'rejected')
+  await assert.rejects(B('receive', { file }), /authentication-failed/)
+  await assert.rejects(withExchangeLock(env.ACCOUNTS_DB!, () => A('close')), /exchange-busy/)
+  const [after] = await b.rows(`SELECT count(*) AS count FROM ${b.table('documents')}`)
+  assert.equal(after.count, 1)
 })

@@ -49,7 +49,7 @@ async function cloudDatabase(env: CellEnv, name: string) {
   }
 }
 
-type Table = 'types' | 'documents' | 'relations' | 'index_values' | 'events' | 'drafts' | 'import_attempts' | 'plugin_registrations' | 'schema_migrations' | 'library_packs' | 'document_exchange'
+type Table = 'types' | 'documents' | 'relations' | 'index_values' | 'events' | 'drafts' | 'import_attempts' | 'plugin_registrations' | 'schema_migrations' | 'library_packs' | 'document_exchange' | 'exchange_identity'
 
 export function openCell(env: CellEnv, id: string) {
   const local = /^local_[0-9a-f]{48}$/.test(id) ? env.LOCAL_CELLS_DB : undefined

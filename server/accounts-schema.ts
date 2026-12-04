@@ -83,3 +83,16 @@ export const transferKeys = sqliteTable('transfer_keys', {
   primaryKey({ columns: [table.address, table.version] }),
   uniqueIndex('transfer_keys_active').on(table.address).where(sql`${table.closedAt} IS NULL`),
 ])
+
+export const exchangeOwners = sqliteTable('exchange_owners', {
+  userId: text('user_id').primaryKey().references(() => user.id, { onDelete: 'cascade' }),
+  address: text('address').notNull().unique(),
+  checkpoint: text('checkpoint').notNull(),
+  pending: text('pending'),
+  restoring: integer('restoring').notNull().default(0),
+})
+
+export const exchangeMutex = sqliteTable('exchange_mutex', {
+  id: integer('id').primaryKey(),
+  holder: text('holder').notNull(),
+})
