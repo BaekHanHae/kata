@@ -1,0 +1,24 @@
+{
+  "name": "kata",
+  "pages_build_output_dir": "./dist",
+  "compatibility_date": "2026-11-23",
+  "compatibility_flags": ["nodejs_compat"],
+  "vars": {
+    "BETTER_AUTH_URL": "https://kata-13u.pages.dev",
+    "CF_ACCOUNT_ID": "4997870a46efb58e55862d45c831c643"
+  },
+  "d1_databases": [
+    {
+      "binding": "ACCOUNTS_DB",
+      "database_name": "kata-accounts",
+      "database_id": "a3fa1fc1-1310-40e4-9fed-456881c97f27",
+      "migrations_dir": "migrations/accounts"
+    }
+  ],
+  "env": {
+    "preview": {
+      "vars": {},
+      "d1_databases": []
+    }
+  }
+}
