@@ -57,9 +57,19 @@ export async function initializeCell(cell: CellDatabase) {
     version INTEGER PRIMARY KEY, hash TEXT NOT NULL CHECK(length(hash) = 64), applied_at TEXT NOT NULL
   )` }
   const ddl = [...baseline(cell), ledgerDdl]
-  const expected = new Map(ddl.map(({ sql }) => [sql.match(/IF NOT EXISTS (\w+)/)![1], canonicalSql(sql)]))
+  const packs = cell.table('library_packs')
+  const libraryDdl = { sql: `CREATE TABLE IF NOT EXISTS ${packs} (
+    id TEXT NOT NULL, version TEXT NOT NULL, content_hash TEXT NOT NULL CHECK(length(content_hash) = 64),
+    file_hash TEXT NOT NULL, payload TEXT NOT NULL, mapping TEXT NOT NULL, applied_by TEXT NOT NULL,
+    applied_at TEXT NOT NULL, PRIMARY KEY (id, version)
+  )` }
+  const objectsFor = (entries: { sql: string }[]) =>
+    new Map(entries.map(({ sql }) => [sql.match(/IF NOT EXISTS (\w+)/)![1], canonicalSql(sql)]))
+  const baseObjects = objectsFor(ddl)
+  const expected = objectsFor([...ddl, libraryDdl])
   const prefix = cell.id.startsWith('local_') ? `${cell.id}_` : ''
-  const physicalHash = await hash(JSON.stringify([...expected.values()].map(sql => prefix ? sql.replaceAll(prefix, '') : sql)))
+  const physicalHash = await hash(JSON.stringify([...baseObjects.values()].map(sql => prefix ? sql.replaceAll(prefix, '') : sql)))
+  const libraryHash = await hash(canonicalSql(libraryDdl.sql).replaceAll(packs, 'library_packs'))
   const catalogHash = await hash(stable(builtinTypes))
   const objects = await cell.rows(
     "SELECT name, sql FROM sqlite_schema WHERE sql IS NOT NULL AND substr(name, 1, 7) != 'sqlite_' AND name != '_cf_KV'"
@@ -81,9 +91,10 @@ export async function initializeCell(cell: CellDatabase) {
     { sql: present.has(types) ? `SELECT name, version, schema FROM ${types}` : 'SELECT 1 WHERE 0' },
   ])
   const history = historyResult.results ?? []
-  if (history.length > 2 || history.some(({ version, hash }, index) =>
-    version !== index + 1 || hash !== [physicalHash, catalogHash][index])) hold(cell, 'migration-history')
-  if (history.length && expected.size !== present.size) hold(cell, 'missing-migrated-structure')
+  if (history.length > 3 || history.some(({ version, hash }, index) =>
+    version !== index + 1 || hash !== [physicalHash, catalogHash, libraryHash][index])) hold(cell, 'migration-history')
+  if (history.length && [...baseObjects.keys()].some(name => !present.has(name))
+    || history.length === 3 && !present.has(packs)) hold(cell, 'missing-migrated-structure')
 
   const existing = new Map((typesResult.results ?? []).map(row => [JSON.stringify([row.name, row.version]), row.schema]))
   const catalog = builtinTypes.map(schema => {
@@ -99,10 +110,8 @@ export async function initializeCell(cell: CellDatabase) {
     }
     return { name, version: String(version), data: typeof stored === 'string' ? stored : encoded, encoded, present: existing.has(key) }
   })
-  if (history.length === 2) {
-    if (catalog.some(row => !row.present)) hold(cell, 'missing-migrated-type')
-    return
-  }
+  if (history.length >= 2 && catalog.some(row => !row.present)) hold(cell, 'missing-migrated-type')
+  if (history.length === 3) return
 
   const stamp = (version: string, digest: string, condition = '1', params: string[] = []) => ({
     // The CHECK constraint aborts the entire batch if the expected catalog changed.
@@ -114,7 +123,7 @@ export async function initializeCell(cell: CellDatabase) {
   // the checkpoint, so a failed batch can be retried without an in-flight lock.
   if (!history.length) await cell.batch([...ddl, stamp('1', physicalHash)])
   try {
-    await cell.batch([
+    if (history.length < 2) await cell.batch([
       ...catalog.map(({ name, version, encoded }) => ({
         sql: `INSERT INTO ${types} (name, version, schema) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`,
         params: [name, version, encoded],
@@ -127,4 +136,5 @@ export async function initializeCell(cell: CellDatabase) {
     console.error('Cell migration batch failed', cell.id, 2)
     throw error
   }
+  await cell.batch([libraryDdl, stamp('3', libraryHash)])
 }

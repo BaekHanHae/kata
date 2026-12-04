@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { AccountChip, AccountSettings, AuthForm, accountLabels } from './components/account'
 import { PluginStore } from './components/plugin-store'
 import { CellTransfer } from './components/cell-transfer'
+import { LibraryImport } from './components/library-import'
 import { DocumentSearch } from './components/document-search'
 import { CellSyncCard, cellLabels } from './components/cell-sync'
 import { CellTokens, DraftInbox } from './components/cell-management'
@@ -642,6 +643,7 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
           {accountId && cellSync.state.exists && <>
             <CellTokens accountId={accountId} locale={locale} />
             <PluginStore key={accountId} accountId={accountId} locale={locale} />
+            <LibraryImport key={accountId} accountId={accountId} locale={locale} onApplied={cellSync.sync} />
           </>}
         </>}
         <CellTransfer accountId={accountId} locale={locale} onRestore={cellSync.restoreArchive}
