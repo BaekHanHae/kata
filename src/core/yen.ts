@@ -56,3 +56,12 @@ export function compareYen(left: string, right: string) {
   const difference = a.coefficient * 10n ** BigInt(scale - a.scale) - b.coefficient * 10n ** BigInt(scale - b.scale)
   return difference < 0n ? -1 : difference > 0n ? 1 : 0
 }
+
+// P0-8 applies one standard-rate calculation to the entire subtotal.
+export const standardConsumptionTaxRate = 10n
+
+export function standardConsumptionTax(subtotal: YenAmount) {
+  const { coefficient, scale } = decimal(subtotal)
+  const value = coefficient * standardConsumptionTaxRate / (100n * 10n ** BigInt(scale))
+  return value >= 0n && value <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(value) : undefined
+}

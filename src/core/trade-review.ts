@@ -1,5 +1,5 @@
 import type { Candidates, EstimateItem } from './validator'
-import { addYen, itemSubtotal, type YenAmount } from './yen'
+import { addYen, itemSubtotal, standardConsumptionTax, type YenAmount } from './yen'
 
 export type Actor = { kind: 'person' | 'agent' | 'plugin'; id: string }
 type Observation = { id: string; controller: string; path: string }
@@ -72,6 +72,18 @@ export function tradeValues(type: string, fields: Candidates): Candidates {
   }
   if (type === '청구서') values.근거견적 = fields.근거견적 ?? null
   return values
+}
+
+export function calculatedTax(type: string, fields: Candidates) {
+  const subtotal = tradeValues(type, fields).소계
+  return typeof subtotal === 'string' ? standardConsumptionTax(subtotal) : undefined
+}
+
+export function taxIssue(type: string, fields: Candidates) {
+  if (!tradeType(type)) return
+  const calculated = calculatedTax(type, fields)
+  if (calculated === undefined) return 'tax-calculation'
+  if (fields.소비세 !== calculated) return 'tax-source-mismatch'
 }
 
 export function validEvidence(value: unknown): value is Evidence {
@@ -154,12 +166,13 @@ export function buildReview(type: string, fields: Candidates, candidate: Candida
   const book = { ...Object.fromEntries(Object.entries(entries).map(([field, item]) => [field, item.evidence])),
     ...candidate.evidence, ...additions }
   const calculated = Object.keys(values).filter(key => /^항목\..+\.(수량|단가)$/.test(key))
-  for (const field of ['소계', '합계']) {
+  for (const field of ['소계', '합계', '소비세']) {
     if (!reviewed.has(field) || values[field] === null || !has(values, field)) continue
+    if (field === '소비세' && (candidate.evidence[field]?.length || values[field] !== calculatedTax(type, fields))) continue
     book[field] = [...(book[field] ?? []).filter(item => item.source.kind !== 'calculation'), {
       id: crypto.randomUUID(), value: values[field], source: {
-        kind: 'calculation', original: 'kata-jpy-items', version: '1', position: field,
-        inputs: field === '소계' ? calculated : ['소계', '소비세'],
+        kind: 'calculation', original: field === '소비세' ? 'kata-jpy-standard-tax' : 'kata-jpy-items', version: '1', position: field,
+        inputs: field === '소계' ? calculated : field === '소비세' ? ['소계'] : ['소계', '소비세'],
         observedAt: at, recordedAt: at, actor: { kind: 'person', id: actor },
       },
     }]

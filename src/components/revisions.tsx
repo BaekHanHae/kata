@@ -1,5 +1,5 @@
 import { TradeReviewForm } from './trade-review'
-import { tradeType, type EvidenceBook } from '../core/trade-review'
+import { calculatedTax, tradeType, type EvidenceBook } from '../core/trade-review'
 import { useEffect, useState, type ReactNode } from 'react'
 import { Button } from './ui/button'
 import { fetchRevisionHistory } from '../core/cell-sync'
@@ -152,7 +152,9 @@ export function RevisionPanel({ record, accountId, synced, locale, records, onSa
     if (selected === undefined) delete mergeValues[choice.field.name]
     else Object.defineProperty(mergeValues, choice.field.name, { value: selected, enumerable: true, configurable: true })
   }
-  const candidate = restore ?? valuesForRevision(record, mergeValues ?? proposed)
+  const snapshot = restore ?? valuesForRevision(record, mergeValues ?? proposed)
+  const candidate = tradeType(record.type) && snapshot.상태 !== '취소'
+    ? { ...snapshot, 소비세: calculatedTax(record.type, snapshot) } : snapshot
   const mergeReady = !merge || merge.plan.choices.every(choice => Object.hasOwn(mergeChoices, choice.field.name))
   const changes = diffFields(record.type, record.fields, candidate)
   const requiresReason = field ? isImportant(field) : changes.some(change => isImportant(change.field))

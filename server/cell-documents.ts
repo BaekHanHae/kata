@@ -1,6 +1,8 @@
+import { invoiceMoneyIssue } from '../src/core/invoice-money'
+import { invoiceMoneySnapshot } from './invoice-payments'
 import { findBuiltinType } from '../src/core/builtin-types'
 import { prepareArchiveImport } from '../src/core/cell-archive'
-import { cellEvidence, cellEvidenceIssue, confirmedTrade, reviewVersion, tradeType, tradeValues, usableTrade, validReview } from '../src/core/trade-review'
+import { cellEvidence, cellEvidenceIssue, confirmedTrade, taxIssue, reviewVersion, tradeType, tradeValues, usableTrade, validReview } from '../src/core/trade-review'
 import { tradeIssue } from '../src/core/trade-relations'
 import { canonicalFields, dependencyOrder, documentRefs, recordRefs, localSeedId, type CloudDocument, type PushResult } from '../src/core/sync-documents'
 import { estimateSchema, invoiceSchema, validate } from '../src/core/validator'
@@ -227,6 +229,10 @@ export async function insertDocument(cell: CellDatabase, document: CloudDocument
   if (document.review && document.review.version !== await reviewVersion(valueFields)) {
     return { id, status: 'rejected', reason: 'stale-confirmation' }
   }
+  if (!restoring && valueFields.상태 !== '취소') {
+    const issue = taxIssue(valueType, valueFields)
+    if (issue) return { id, status: 'rejected', reason: issue }
+  }
   const restoringLegacy = restoring && !document.review && (subject ? !Object.hasOwn(valueFields, '소비세') : document.typeVersion === 1)
   if (tradeType(valueType) && !restoringLegacy && !confirmedTrade(valueType, valueFields, document.review)) {
     return { id, status: 'rejected', reason: 'unconfirmed-fields' }
@@ -259,6 +265,13 @@ export async function insertDocument(cell: CellDatabase, document: CloudDocument
 
   const tradeProblem = await evidenceReferenceIssue(cell, document.review) ?? await tradeReferenceIssue(cell, document, prior)
   if (tradeProblem) return { id, status: 'rejected', reason: tradeProblem }
+  const needsMoneySnapshot = valueType === '청구서' || cellEvidence(document.review).length > 0
+  const money = !restoring && document.review && needsMoneySnapshot ? await invoiceMoneySnapshot(cell) : undefined
+  if (money) {
+    const issue = invoiceMoneyIssue({ id: subject?.원본.slice(4) ?? id,
+      type: valueType, fields: valueFields, review: document.review }, money.records, money.payments)
+    if (issue) return { id, status: 'rejected', reason: issue }
+  }
   const encoded = canonicalFields(document.review ? { ...fields, _kataReview: document.review } : fields)
   const schema = findBuiltinType(type, document.typeVersion)
   if (!schema) return { id, status: 'rejected', reason: 'Invalid type version' }
@@ -266,17 +279,19 @@ export async function insertDocument(cell: CellDatabase, document: CloudDocument
   const drafts = cell.table('drafts')
   const values = [id, type, String(version), encoded, created_at, updated_at]
   const exchangeTable = cell.table('document_exchange')
+  const guarded = money ? ` AND ${money.guard}` : ''
   const valueSql = exchange
-    ? `SELECT ?, ?, ?, ?, ?, ? FROM ${exchangeTable} WHERE id = 1 AND version = ?`
-    : fromDraft ? `SELECT ?, ?, ?, ?, ?, ? FROM ${drafts} WHERE id = ? AND fields = ?` : 'VALUES (?, ?, ?, ?, ?, ?)'
+    ? `SELECT ?, ?, ?, ?, ?, ? FROM ${exchangeTable} WHERE id = 1 AND version = ?${guarded}`
+    : fromDraft ? `SELECT ?, ?, ?, ?, ?, ? FROM ${drafts} WHERE id = ? AND fields = ?${guarded}`
+      : money ? `SELECT ?, ?, ?, ?, ?, ? WHERE ${money.guard}` : 'VALUES (?, ?, ?, ?, ?, ?)'
   const results = await cell.batch([
     ...(exchange ? [{
-      sql: `UPDATE ${exchangeTable} SET version = ?, state = ? WHERE id = 1 AND version = ?`,
-      params: [exchange.next, exchange.state, exchange.version],
+      sql: `UPDATE ${exchangeTable} SET version = ?, state = ? WHERE id = 1 AND version = ?${guarded}`,
+      params: [exchange.next, exchange.state, exchange.version, ...money?.params ?? []],
     }] : []),
     {
       sql: `INSERT INTO ${documents} (id, type, type_version, fields, created_at, updated_at) ${valueSql} ${exchange ? '' : 'ON CONFLICT(id) DO NOTHING'}`,
-      params: exchange ? [...values, exchange.next] : fromDraft ? [...values, id, draftFields!] : values,
+      params: [...(exchange ? [...values, exchange.next] : fromDraft ? [...values, id, draftFields!] : values), ...money?.params ?? []],
     },
     { sql: `SELECT ${columns} FROM ${documents} WHERE id = ?`, params: [id] },
     indexDocuments(cell, id),
@@ -298,6 +313,7 @@ export async function insertDocument(cell: CellDatabase, document: CloudDocument
   if (insert.meta?.changes) return { id, status: 'inserted' }
   const row = selected.results?.[0]
   if (fromDraft && !row) return { id, status: 'rejected', reason: 'Draft is no longer pending' }
+  if (!row && money) return { id, status: 'conflict', reason: 'invoice-concurrent-write' }
   if (!row) throw new Error('Cell did not return the saved document')
   return compare(row)
 }

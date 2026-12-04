@@ -1,5 +1,6 @@
 import { activatePlugin, deactivatePlugin, issuePluginCredential, listPluginAttempts, listPlugins,
   PluginStoreError, registerPlugin } from './cell-plugins'
+import { readCellPayments, saveCellPayment } from './invoice-payments'
 import { createAuth } from './auth'
 import { isRecord } from './cell-documents'
 import { confirmDraft, discardDraft, listDrafts, listImportFailures } from './cell-drafts'
@@ -9,7 +10,7 @@ import { createCellToken, listCellTokens, revokeCellToken } from './cell-tokens'
 const reply = (body: unknown, status = 200) =>
   Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } })
 
-export function cellManagementApi(resource: 'tokens' | 'drafts' | 'plugins') {
+export function cellManagementApi(resource: 'tokens' | 'drafts' | 'plugins' | 'payments') {
   return async ({ request, env }: { request: Request; env: CellEnv }) => {
     const { method } = request
     if (method !== 'GET' && method !== 'POST' && method !== 'DELETE') {
@@ -33,6 +34,23 @@ export function cellManagementApi(resource: 'tokens' | 'drafts' | 'plugins') {
       let data: unknown
       try { data = raw ? JSON.parse(raw) : {} } catch { return reply({ message: 'Invalid JSON' }, 400) }
       if (!isRecord(data)) return reply({ message: 'Expected an object' }, 400)
+      if (resource === 'payments') {
+        const cell = openCell(env, entry.cellDbId)
+        await initializeCell(cell)
+        if (method === 'GET') {
+          const invoice = new URL(request.url).searchParams.get('invoice') ?? ''
+          if (!/^[\w-]{1,128}$/.test(invoice)) return reply({ message: 'invalid-invoice' }, 400)
+          return reply(await readCellPayments(cell, invoice))
+        }
+        if (method !== 'POST') return reply({ message: 'Method not allowed' }, 405)
+        try { return reply(await saveCellPayment(cell, data, userId)) }
+        catch (error) {
+          if (error instanceof Error && /^(invalid-payment|invoice-not-found|cancelled-invoice|unconfirmed-invoice|invoice-overpaid|payment-id-conflict|payment-concurrent-write)$/.test(error.message)) {
+            return reply({ message: error.message }, 422)
+          }
+          throw error
+        }
+      }
       if (resource === 'plugins') {
         const cell = openCell(env, entry.cellDbId)
         await initializeCell(cell)

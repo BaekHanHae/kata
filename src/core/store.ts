@@ -1,6 +1,7 @@
+import { invoiceBalance, invoiceHeads, invoiceMoneyIssue, parsePayment, paymentIssue, type Payment } from './invoice-money'
 import { emptyExchange, type ExchangeState, type ExchangeStore } from './document-exchange'
 import { generateTransferKey, type TransferKey } from './transfer-envelope'
-import { buildReview, cellEvidenceIssue, confirmedTrade, reviewVersion, stable, tradeType, tradeValues, usableTrade, validReview, type Candidate, type Review } from './trade-review'
+import { calculatedTax, taxIssue, buildReview, cellEvidenceIssue, confirmedTrade, reviewVersion, stable, tradeType, tradeValues, usableTrade, validReview, type Candidate, type Review } from './trade-review'
 import { tradeIssue } from './trade-relations'
 import projectSeed from '../../project-kata.json'
 import { prepareArchiveImport } from './cell-archive'
@@ -27,6 +28,7 @@ const storeName = 'documents'
 const indexName = 'index_values'
 const headName = 'revision_heads'
 const exchangeName = 'document_exchange'
+const paymentsName = 'invoice_payments'
 
 export class MissingEstimateError extends Error {}
 
@@ -49,7 +51,7 @@ export function matchEstimate(records: DocumentRecord[], hint?: string) {
 
 function openDatabase(accountId?: string): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(accountId ? `${dbName}-account-${accountId}` : dbName, 5)
+    const request = indexedDB.open(accountId ? `${dbName}-account-${accountId}` : dbName, 6)
     request.onupgradeneeded = event => {
       const db = request.result
       const store = event.oldVersion === 0 ? db.createObjectStore(storeName, { keyPath: 'id' })
@@ -63,6 +65,7 @@ function openDatabase(accountId?: string): Promise<IDBDatabase> {
         store.createIndex('pendingRevision', 'pendingRevision')
       }
       if (event.oldVersion < 5) db.createObjectStore(exchangeName)
+      if (event.oldVersion < 6) db.createObjectStore(paymentsName, { keyPath: 'id' })
       if (event.oldVersion > 0 && event.oldVersion < 4) {
         const all = store.getAll()
         all.onsuccess = () => {
@@ -98,7 +101,7 @@ async function transaction<T>(
   const database = await openDatabase(accountId)
   try {
     return await new Promise((resolve, reject) => {
-      const tx = database.transaction([storeName, indexName, headName, exchangeName], mode)
+      const tx = database.transaction([storeName, indexName, headName, exchangeName, paymentsName], mode)
       const request = run(tx)
       tx.oncomplete = () => resolve(request.result)
       tx.onabort = () => reject(tx.error ?? request.error ?? new Error('IndexedDB transaction aborted'))
@@ -156,6 +159,11 @@ export async function saveDocument(kind: DraftType, candidates: Candidates, acco
   if (!approval || validate(schema.fields, candidates).length) throw new Error('Invalid or unconfirmed document')
   const fields = Object.fromEntries(schema.fields.filter(({ name }) => name in candidates)
     .map(({ name }) => [name, candidates[name]]))
+  if (tradeType(schema.type_name)) {
+    fields.소비세 ??= calculatedTax(schema.type_name, fields)
+    const issue = taxIssue(schema.type_name, fields)
+    if (issue) throw new Error(issue)
+  }
   const version = await reviewVersion(fields)
   if (approval.version && approval.version !== version) throw new Error('stale-confirmation')
   const at = new Date().toISOString()
@@ -179,8 +187,11 @@ export async function saveDocument(kind: DraftType, candidates: Candidates, acco
       }
       const issue = cellEvidenceIssue(review, new Map(records.map(item => [item.id, item]))) ?? tradeIssue(record, new Map(records.map(item => [item.id, item])))
       if (issue) { error = issue; return }
-      writeRecord(tx, record)
-      saved = record
+      checkLocalInvoiceMoney(tx, record, records, issue => {
+        if (issue) { error = issue; return }
+        writeRecord(tx, record)
+        saved = record
+      })
     }
     return lookup
   }, accountId)
@@ -250,6 +261,11 @@ export async function confirmRevisions(records: DocumentRecord[], accountId: str
 
 export async function saveRevision(document: DocumentRecord, snapshot: Candidates, reason?: RevisionReason, accountId?: string, mergeId?: string, approval?: LocalApproval) {
   let saved: DocumentRecord | undefined
+  if (tradeType(document.type) && snapshot.상태 !== '취소') {
+    const tax = calculatedTax(document.type, snapshot)
+    if (tax === undefined) throw new Error('tax-calculation')
+    snapshot = { ...snapshot, 소비세: tax }
+  }
   const version = await reviewVersion(snapshot)
   if (approval?.version && approval.version !== version) throw new Error('stale-confirmation')
   const at = new Date().toISOString()
@@ -297,8 +313,11 @@ export async function saveRevision(document: DocumentRecord, snapshot: Candidate
                 ?? tradeIssue({ id: document.id, type: document.type, fields: snapshot, review },
                 new Map((all.result as DocumentRecord[]).map(item => [item.id, item])), document)
               if (issue) { error = issue; return }
-              writeRecord(tx, record)
-              saved = record
+              checkLocalInvoiceMoney(tx, { ...document, fields: snapshot, review }, all.result, issue => {
+                if (issue) { error = issue; return }
+                writeRecord(tx, record)
+                saved = record
+              })
             }
           }
         }
@@ -487,7 +506,10 @@ export function guestExchangeStore(scope?: string): ExchangeStore {
           documents.onsuccess = () => {
             const targets = new Map<string, DocumentRecord>(documents.result.map(item => [item.id, item]))
             issue = cellEvidenceIssue(document.review, targets) ?? tradeIssue(document, targets)
-            if (!issue) save()
+            if (!issue) checkLocalInvoiceMoney(tx, document, documents.result, moneyIssue => {
+              issue = moneyIssue
+              if (!issue) save()
+            })
           }
         }
         return read
@@ -496,4 +518,47 @@ export function guestExchangeStore(scope?: string): ExchangeStore {
       return committed
     },
   }
+}
+
+
+function checkLocalInvoiceMoney(tx: IDBTransaction, document: DocumentRecord, records: DocumentRecord[],
+  decide: (issue?: string) => void) {
+  if (!tradeType(document.type)) { decide(); return }
+  const payments = tx.objectStore(paymentsName).getAll()
+  payments.onsuccess = () => decide(invoiceMoneyIssue(document, records, payments.result))
+}
+
+export async function readLocalPayments(invoice: string, scope?: string) {
+  let records: DocumentRecord[] = []
+  const entries: Payment[] = await transaction('readonly', tx => {
+    const result = tx.objectStore(storeName).getAll()
+    result.onsuccess = () => { records = result.result }
+    return tx.objectStore(paymentsName).getAll()
+  }, scope)
+  const payments = entries.filter(item => item.invoice === invoice)
+  return { payments, summary: invoiceBalance(invoiceHeads(records).get(invoice), payments) }
+}
+
+export async function saveLocalPayment(input: Payment, scope?: string) {
+  const payment = parsePayment(input)
+  let issue: string | undefined
+  await transaction('readwrite', tx => {
+    const records = tx.objectStore(storeName).getAll()
+    records.onsuccess = () => {
+      const store = tx.objectStore(paymentsName)
+      const payments = store.getAll()
+      payments.onsuccess = () => {
+        const previous = (payments.result as Payment[]).find(item => item.id === payment.id)
+        if (previous) {
+          if (stable(previous) !== stable(payment)) issue = 'payment-id-conflict'
+          return
+        }
+        issue = paymentIssue(invoiceHeads(records.result).get(payment.invoice), payments.result, payment)
+        if (!issue) store.add(payment)
+      }
+    }
+    return records
+  }, scope)
+  if (issue) throw new Error(issue)
+  return readLocalPayments(payment.invoice, scope)
 }

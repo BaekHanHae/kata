@@ -1,5 +1,5 @@
 import { SavedTradeSources, TradeReviewForm } from './components/trade-review'
-import { tradeType, usableTrade, type EvidenceBook } from './core/trade-review'
+import { calculatedTax, tradeType, usableTrade, type EvidenceBook } from './core/trade-review'
 import { ArrowUp, BookOpen, Braces, Calculator, ClipboardList, FileCheck, FileText, Link, Menu, Mic, Pin, Plus, Receipt, Search, Settings, X } from 'lucide-react'
 import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
@@ -8,6 +8,7 @@ import { PluginStore } from './components/plugin-store'
 import { DocumentExchangePanel } from './components/document-exchange-panel'
 import { CellTransfer } from './components/cell-transfer'
 import { LibraryImport } from './components/library-import'
+import { InvoicePayments } from './components/invoice-payments'
 import { QuoteExport } from './components/quote-export'
 import { DocumentSearch } from './components/document-search'
 import { CellSyncCard, cellLabels } from './components/cell-sync'
@@ -50,10 +51,11 @@ type Message =
   | DraftMessage
   | { id: number; kind: 'saved-document'; record: DocumentRecord }
 
-function draftFields({ fields, estimate }: DraftMessage): Candidates {
-  if (!estimate) return fields
-  return { 항목: estimate.fields.항목, ...fields, 근거견적: estimateReference(estimate),
-    ...(estimate.revisionId ? { 견적개정: 'doc:' + estimate.revisionId } : {}) }
+function draftFields({ fields, estimate, draftType }: DraftMessage): Candidates {
+  const values = estimate ? { 항목: estimate.fields.항목, ...fields, 근거견적: estimateReference(estimate),
+    ...(estimate.revisionId ? { 견적개정: 'doc:' + estimate.revisionId } : {}) } : fields
+  const type = draftSchemas[draftType].type_name
+  return tradeType(type) ? { ...values, 소비세: calculatedTax(type, values) } : values
 }
 
 const copy = {
@@ -531,6 +533,9 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
               synced={!!cellSync.state.exists} locale={locale} records={visibleRecords} onSaved={onRevisionSaved}>
               {onEdit => record.type === customDocumentType ? <CustomDocumentCard record={record} onEdit={onEdit} />
                 : <><StoredDocumentCard {...cardProps} onEdit={onEdit} /><SavedTradeSources type={record.type} fields={record.fields} review={record.review} locale={locale} />
+                  {record.type === invoiceSchema.type_name && record.review &&
+                    <InvoicePayments key={record.id + ':' + (record.revisionId ?? 'base')} record={record}
+                      accountId={accountId} synced={!!cellSync.state.exists} locale={locale} />}
                   {record.type === estimateSchema.type_name && record.typeVersion === 2 && record.fields.상태 !== '작성중' && record.review &&
                     <QuoteExport key={`${accountId ?? 'guest'}:${record.id}:${record.revisionId ?? 'base'}:${record.updatedAt}`}
                       record={record} accountId={accountId} locale={locale} />}</>}
@@ -558,9 +563,7 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
               reason: '分割・再発行の理由', select: '選択' },
           }[locale]
           return <div key={message.id} className="message assistant">
-            {tradeType(kind) && <label>{tradeLabels.tax}<input type="number" min="0" step="1"
-              value={typeof message.fields.소비세 === 'number' ? message.fields.소비세 : ''}
-              onChange={event => editReviewField('소비세', event.currentTarget.value ? event.currentTarget.valueAsNumber : '')} /></label>}
+            {tradeType(kind) && <p>{tradeLabels.tax} <output>{String(draftFields(message).소비세 ?? '—')}</output></p>}
             {kind === invoiceSchema.type_name && <>
               <p>{t.estimate} · {message.estimate ? String(message.estimate.fields.건명) + ' · ' + message.estimate.id : ''}</p>
               <label>{tradeLabels.anchor}<select value={String(message.fields.거래근거 ?? '')}

@@ -237,7 +237,7 @@ export function StoredDocumentCard({ record, t, onViewChange, estimate, onEdit }
             <tbody>
               {schema.fields.map(({ name }) => (
                 <tr key={name}>
-                  <th scope="row">{onEdit ? <button type="button" className="revision-field" onClick={() =>
+                  <th scope="row">{onEdit && name !== '소비세' ? <button type="button" className="revision-field" onClick={() =>
                     onEdit(schema.fields.find(field => field.name === name)!)}>{name}</button> : name}</th>
                   <td>{hasAmounts && name === '항목' ? (
                     <ul>{lines.map((line, index) => <li key={index}>{line.품목}: {yen.format(line.단가)} × {line.수량}</li>)}</ul>
@@ -264,7 +264,7 @@ export function StoredDocumentCard({ record, t, onViewChange, estimate, onEdit }
         ) : isProject ? <ProjectOverview fields={fields} /> : (
           <p className="work-letter" lang="ko">{workOrderLetter(fields)}</p>
         )}
-        {!dataView && onEdit && <div className="revision-field-list">{schema.fields.map(field =>
+        {!dataView && onEdit && <div className="revision-field-list">{schema.fields.filter(field => field.name !== '소비세').map(field =>
           <Button key={field.name} type="button" variant="outline" onClick={() => onEdit(field)}>{field.name}</Button>)}</div>}
       </div>
     </article>
