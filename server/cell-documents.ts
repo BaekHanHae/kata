@@ -211,7 +211,8 @@ function sameDocument(proposed: CloudDocument, stored: CloudDocument) {
     && canonicalFields(proposed.review) === canonicalFields(stored.review)
 }
 
-export async function insertDocument(cell: CellDatabase, document: CloudDocument, draftFields?: string, restoring = false): Promise<PushResult> {
+export async function insertDocument(cell: CellDatabase, document: CloudDocument, draftFields?: string, restoring = false,
+  exchange?: { version: string; next: string; state: string }): Promise<PushResult> {
   const { id, type, fields, created_at, updated_at } = document
   const documents = cell.table('documents')
   const [existing] = await cell.rows(`SELECT ${columns} FROM ${documents} WHERE id = ?`, [id])
@@ -264,11 +265,18 @@ export async function insertDocument(cell: CellDatabase, document: CloudDocument
   const version = schema.type_version
   const drafts = cell.table('drafts')
   const values = [id, type, String(version), encoded, created_at, updated_at]
-  const valueSql = fromDraft ? `SELECT ?, ?, ?, ?, ?, ? FROM ${drafts} WHERE id = ? AND fields = ?` : 'VALUES (?, ?, ?, ?, ?, ?)'
-  const [insert, selected] = await cell.batch([
+  const exchangeTable = cell.table('document_exchange')
+  const valueSql = exchange
+    ? `SELECT ?, ?, ?, ?, ?, ? FROM ${exchangeTable} WHERE id = 1 AND version = ?`
+    : fromDraft ? `SELECT ?, ?, ?, ?, ?, ? FROM ${drafts} WHERE id = ? AND fields = ?` : 'VALUES (?, ?, ?, ?, ?, ?)'
+  const results = await cell.batch([
+    ...(exchange ? [{
+      sql: `UPDATE ${exchangeTable} SET version = ?, state = ? WHERE id = 1 AND version = ?`,
+      params: [exchange.next, exchange.state, exchange.version],
+    }] : []),
     {
-      sql: `INSERT INTO ${documents} (id, type, type_version, fields, created_at, updated_at) ${valueSql} ON CONFLICT(id) DO NOTHING`,
-      params: fromDraft ? [...values, id, draftFields] : values,
+      sql: `INSERT INTO ${documents} (id, type, type_version, fields, created_at, updated_at) ${valueSql} ${exchange ? '' : 'ON CONFLICT(id) DO NOTHING'}`,
+      params: exchange ? [...values, exchange.next] : fromDraft ? [...values, id, draftFields!] : values,
     },
     { sql: `SELECT ${columns} FROM ${documents} WHERE id = ?`, params: [id] },
     indexDocuments(cell, id),
@@ -285,6 +293,8 @@ export async function insertDocument(cell: CellDatabase, document: CloudDocument
       params: [id, draftFields!, id, type, encoded, created_at, updated_at],
     }] : []),
   ])
+  const [insert, selected] = results.slice(exchange ? 1 : 0)
+  if (exchange && !results[0].meta?.changes) return { id, status: 'conflict', reason: 'exchange-version' }
   if (insert.meta?.changes) return { id, status: 'inserted' }
   const row = selected.results?.[0]
   if (fromDraft && !row) return { id, status: 'rejected', reason: 'Draft is no longer pending' }

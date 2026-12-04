@@ -1,4 +1,5 @@
-import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core'
+import { sql } from 'drizzle-orm'
+import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
 
 const timestamp = (name: string) => integer(name, { mode: 'timestamp_ms' })
 
@@ -70,3 +71,15 @@ export const apiTokens = sqliteTable('api_tokens', {
   lastUsedAt: timestamp('last_used_at'),
   revokedAt: timestamp('revoked_at'),
 }, table => [index('api_tokens_user_idx').on(table.userId)])
+
+export const transferKeys = sqliteTable('transfer_keys', {
+  address: text('address').notNull(),
+  version: integer('version').notNull(),
+  signing: text('signing').notNull(),
+  encryption: text('encryption').notNull(),
+  fingerprint: text('fingerprint').notNull(),
+  closedAt: text('closed_at'),
+}, table => [
+  primaryKey({ columns: [table.address, table.version] }),
+  uniqueIndex('transfer_keys_active').on(table.address).where(sql`${table.closedAt} IS NULL`),
+])

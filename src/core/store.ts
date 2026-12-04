@@ -1,3 +1,5 @@
+import { emptyExchange, type ExchangeState, type ExchangeStore } from './document-exchange'
+import { generateTransferKey, type TransferKey } from './transfer-envelope'
 import { buildReview, cellEvidenceIssue, confirmedTrade, reviewVersion, stable, tradeType, tradeValues, usableTrade, validReview, type Candidate, type Review } from './trade-review'
 import { tradeIssue } from './trade-relations'
 import projectSeed from '../../project-kata.json'
@@ -24,6 +26,7 @@ const dbName = 'kata-local'
 const storeName = 'documents'
 const indexName = 'index_values'
 const headName = 'revision_heads'
+const exchangeName = 'document_exchange'
 
 export class MissingEstimateError extends Error {}
 
@@ -46,7 +49,7 @@ export function matchEstimate(records: DocumentRecord[], hint?: string) {
 
 function openDatabase(accountId?: string): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(accountId ? `${dbName}-account-${accountId}` : dbName, 4)
+    const request = indexedDB.open(accountId ? `${dbName}-account-${accountId}` : dbName, 5)
     request.onupgradeneeded = event => {
       const db = request.result
       const store = event.oldVersion === 0 ? db.createObjectStore(storeName, { keyPath: 'id' })
@@ -59,7 +62,8 @@ function openDatabase(accountId?: string): Promise<IDBDatabase> {
         store.createIndex('revisionRoot', 'fields.원본')
         store.createIndex('pendingRevision', 'pendingRevision')
       }
-      if (event.oldVersion > 0) {
+      if (event.oldVersion < 5) db.createObjectStore(exchangeName)
+      if (event.oldVersion > 0 && event.oldVersion < 4) {
         const all = store.getAll()
         all.onsuccess = () => {
           const records = all.result as DocumentRecord[]
@@ -94,7 +98,7 @@ async function transaction<T>(
   const database = await openDatabase(accountId)
   try {
     return await new Promise((resolve, reject) => {
-      const tx = database.transaction([storeName, indexName, headName], mode)
+      const tx = database.transaction([storeName, indexName, headName, exchangeName], mode)
       const request = run(tx)
       tx.oncomplete = () => resolve(request.result)
       tx.onabort = () => reject(tx.error ?? request.error ?? new Error('IndexedDB transaction aborted'))
@@ -429,4 +433,67 @@ async function appendImportedDocument(record: DocumentRecord, accountId?: string
   }, accountId)
   if (conflict) throw new Error('Same document ID, different content')
   return { record: saved, inserted }
+}
+
+
+export async function deviceTransferKey(scope?: string): Promise<TransferKey> {
+  const existing = await transaction('readonly', tx => tx.objectStore(exchangeName).get('key'), scope)
+  if (existing) return existing
+  const candidate = await generateTransferKey()
+  let selected = candidate
+  await transaction('readwrite', tx => {
+    const store = tx.objectStore(exchangeName)
+    const request = store.get('key')
+    request.onsuccess = () => {
+      if (request.result) selected = request.result
+      else store.add(candidate, 'key')
+    }
+    return request
+  }, scope)
+  return selected
+}
+
+export function guestExchangeStore(scope?: string): ExchangeStore {
+  return {
+    async read() {
+      return await transaction('readonly', tx => tx.objectStore(exchangeName).get('state'), scope)
+        ?? { version: 'empty', state: emptyExchange() }
+    },
+    async readDocument(id, revision) {
+      if (revision === undefined) return getDocument(id, scope)
+      const root = await transaction('readonly', tx => tx.objectStore(storeName).get(id), scope)
+      if (!root || root.type === revisionType) return
+      if (revision === 'base') return root
+      const pinned = await transaction('readonly', tx => tx.objectStore(storeName).get(revision), scope)
+      if (pinned?.type === revisionType && revisionData(pinned.fields).원본 === 'doc:' + id) {
+        return snapshotDocument(root, pinned)
+      }
+    },
+    async commit(version: string, state: ExchangeState, document?: DocumentRecord) {
+      let committed = false
+      let issue: string | undefined
+      await transaction('readwrite', tx => {
+        const store = tx.objectStore(exchangeName)
+        const read = store.get('state')
+        read.onsuccess = () => {
+          if ((read.result?.version ?? 'empty') !== version) return
+          const save = () => {
+            if (document) writeRecord(tx, document)
+            store.put({ version: crypto.randomUUID(), state }, 'state')
+            committed = true
+          }
+          if (!document) { save(); return }
+          const documents = tx.objectStore(storeName).getAll()
+          documents.onsuccess = () => {
+            const targets = new Map<string, DocumentRecord>(documents.result.map(item => [item.id, item]))
+            issue = cellEvidenceIssue(document.review, targets) ?? tradeIssue(document, targets)
+            if (!issue) save()
+          }
+        }
+        return read
+      }, scope)
+      if (issue) throw new Error(issue)
+      return committed
+    },
+  }
 }
