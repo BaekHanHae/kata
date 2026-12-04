@@ -79,7 +79,7 @@ export function DocumentExchangePanel({ accountId, documents, onConfirmed }: {
     void run(() => task(form))
   }
 
-  return <section aria-labelledby={id} className="cell-transfer">
+  return <section aria-labelledby={id} className="cell-transfer document-exchange">
     <h3 id={id}>셀 간 문서 전송</h3>
     <Button type="button" variant="outline" disabled={busy} onClick={() => void run(refresh)}>전송 상태 조회</Button>
     <p role="status">{message}</p>

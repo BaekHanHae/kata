@@ -436,6 +436,12 @@ dialog{color:var(--foreground)}.settings-dialog{width:100%;max-width:none;height
   padding-block: 1rem;
   border-block-start: 1px solid var(--border);
 }
+.document-exchange {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.document-exchange pre { white-space: pre-wrap; }
+
 .cell-transfer h3 { font-weight: 650; }
 .cell-transfer form {
   display: grid;
