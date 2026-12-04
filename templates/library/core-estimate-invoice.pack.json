@@ -1,0 +1,76 @@
+{
+  "format": "kata-library-pack",
+  "formatVersion": 1,
+  "id": "core-estimate-invoice",
+  "version": "0.1.0",
+  "name": "내장 견적·청구 체인",
+  "dependencies": [],
+  "types": [],
+  "chains": [
+    {
+      "id": "estimate-to-invoice",
+      "version": "0.1.0",
+      "name": "확정 견적에서 청구로",
+      "roles": [
+        { "id": "quotation-operator", "name": "견적 발신 담당", "kind": "human" },
+        { "id": "billing-operator", "name": "견적 수신 및 청구 담당", "kind": "human" }
+      ],
+      "externalInputs": [],
+      "steps": [
+        {
+          "id": "estimate",
+          "sender": "quotation-operator",
+          "recipient": "billing-operator",
+          "outputType": { "scope": "core", "typeName": "견적서", "typeVersion": 2 },
+          "inputs": [],
+          "approval": null
+        },
+        {
+          "id": "invoice",
+          "sender": "billing-operator",
+          "recipient": "quotation-operator",
+          "outputType": { "scope": "core", "typeName": "청구서", "typeVersion": 2 },
+          "inputs": [
+            { "source": "step", "id": "estimate", "field": "근거견적" },
+            { "source": "step", "id": "estimate", "field": "거래근거" }
+          ],
+          "approval": {
+            "kind": "internal",
+            "role": "billing-operator",
+            "evidence": "근거견적",
+            "field": "상태",
+            "accept": "승인",
+            "reject": "거절"
+          }
+        }
+      ],
+      "statusRules": [],
+      "skins": []
+    }
+  ],
+  "skins": [],
+  "examples": [],
+  "sources": [
+    {
+      "id": "phase-zero-round-trip",
+      "kind": "repository",
+      "location": { "path": "docs/phase0-6-report.md", "commit": "ac15cce513f0e1b867de3f9926c9013db24ef623" },
+      "selector": "§8 실측 · 견적 정방향과 청구 역방향"
+    },
+    {
+      "id": "core-type-catalog",
+      "kind": "repository",
+      "location": { "path": "src/core/builtin-types.json", "commit": "ac15cce513f0e1b867de3f9926c9013db24ef623" },
+      "selector": "견적서 v2 상태와 청구서 v2 참조 칸"
+    }
+  ],
+  "claims": [
+    {
+      "id": "pinned-core-flow",
+      "pointers": ["/chains/0/steps/0/outputType", "/chains/0/steps/1/outputType", "/chains/0/steps/1/inputs"],
+      "statement": "격리 왕복에서 견적서와 청구서의 내장 버전 2를 사용하고, 청구의 견적 및 거래근거가 같은 확정 견적을 가리킨다.",
+      "sourceIds": ["phase-zero-round-trip", "core-type-catalog"],
+      "status": "verified"
+    }
+  ]
+}

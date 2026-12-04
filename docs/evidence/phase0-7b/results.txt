@@ -1,0 +1,20 @@
+[Isolated D1 cross scenario]
+PACK applied once, reapply=already-applied, stored chain=estimate-to-invoice@0.1.0 core=견적서@2→청구서@2 SHA256=cc9b7da388b69098eeb421aab28e2b86baf36b832565d0898bf1c438cc1548cf
+using deprecated parameters for the initialization function; pass a single object instead
+PDF renderer=kata-typst-quotation@1.0.0 exact quoted revision=2, amounts=60000/6000/66000 independent readback matched, unconfirmed blocked, bytes=17573
+A→B quote: 1 isolated draft/0 documents, copied roots rejected, independent confirmation=1 source type/revision/approval match PDF, sender head advanced without recipient change
+B invoice: installed-chain approval matched, draft excluded, confirmed invoice refers to local received quote, amount=66000
+B→A invoice: 1 isolated draft/0 invoices → 1 confirmed invoice (66000), original quote and PDF revision 2 mapped even with head 3
+
+[Existing regression summary]
+# tests 30
+# suites 0
+# pass 30
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1836.270042
+
+[Build]
+✓ built in 1.03s
