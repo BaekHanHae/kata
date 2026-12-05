@@ -92,9 +92,16 @@ try {
       const value = await response.json()
       assert.equal(value?.user?.id ?? null, signed ? 'fixture' : null)
       assert.equal(response.status, 200)
-      if (i === -8) record(prefix + ' first request CPU', full)
-      if (i < 0) continue
       const dbCpu = queries.reduce((s, q) => s + q.cpu, 0)
+      if (i === -8) {
+        record(prefix + ' first request CPU', full)
+        record(prefix + ' first middleware + request CPU', Math.max(0, full - routeCpu))
+        record(prefix + ' first D1 CPU (SQLite)', dbCpu)
+        record(prefix + ' first D1 operations', queries.length)
+        record(prefix + ' first HMAC/verification CPU window', cryptoCost)
+        record(prefix + ' first route CPU outside measured D1/crypto windows', Math.max(0, routeCpu - dbCpu - cryptoCost))
+      }
+      if (i < 0) continue
       for (const [label, value] of Object.entries({
         'actual full CPU': full, 'middleware + request CPU': Math.max(0, full - routeCpu), 'route CPU': routeCpu,
         'D1 operations': queries.length, 'D1 CPU (SQLite)': dbCpu,
