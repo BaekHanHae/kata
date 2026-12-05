@@ -442,3 +442,66 @@ test('product exchange serializes account revocation and restores a missing reje
   const [after] = await b.rows(`SELECT count(*) AS count FROM ${b.table('documents')}`)
   assert.equal(after.count, 1)
 })
+
+test('optimized HTTP session reads verify signatures, expiry and immediate revocation without serving session cookies from cache', async () => {
+  const { onRequest } = await import('../functions/api/auth/[[path]]')
+  const { sqlite, db } = database()
+  sqlite.exec(readFileSync(new URL('../migrations/accounts/0000_accounts.sql', import.meta.url), 'utf8'))
+  const origin = 'https://auth-fixture.invalid'
+  const secret = crypto.randomUUID() + crypto.randomUUID()
+  const env = { ACCOUNTS_DB: db as unknown as CellEnv['ACCOUNTS_DB'], BETTER_AUTH_URL: origin, BETTER_AUTH_SECRET: secret }
+  const now = Date.now()
+  sqlite.prepare('INSERT INTO user (id,name,email,created_at,updated_at) VALUES (?,?,?,?,?)')
+    .run('fixture', 'Fixture', 'fixture@invalid.example', now, now)
+  const insert = (token: string, expiry: number) => sqlite
+    .prepare('INSERT INTO session (id,expires_at,token,created_at,updated_at,user_id) VALUES (?,?,?,?,?,?)')
+    .run(token, expiry, token, now, now, 'fixture')
+  const token = 'valid-session'
+  insert(token, now + 60_000)
+  insert('expired-session', now - 60_000)
+  const cookie = (value: string, signingSecret = secret) => '__Secure-better-auth.session_token='
+    + encodeURIComponent(value + '.' + createHmac('sha256', signingSecret).update(value).digest('base64'))
+  const call = (path: string, value: string, method = 'GET') => onRequest({ env,
+    request: new Request(origin + '/api/auth/' + path, { method,
+      headers: { Cookie: value, Origin: origin, 'cf-connecting-ip': '192.0.2.1' } }) })
+  try {
+    const accepted = await call('get-session', cookie(token))
+    assert.equal(accepted.status, 200)
+    assert.equal(accepted.headers.get('Cache-Control'), 'no-store')
+    const cookies = accepted.headers.getSetCookie().join('\n')
+    for (const attribute of ['Secure', 'HttpOnly', 'SameSite=Lax']) assert.ok(cookies.includes(attribute), attribute)
+    assert.doesNotMatch(cookies, /session_data/)
+    assert.ok(sqlite.prepare('SELECT expires_at FROM session WHERE token=?').get(token)!.expires_at as number > now + 60_000)
+    assert.equal((await accepted.json() as { user: { id: string } }).user.id, 'fixture')
+    assert.equal(await (await call('get-session', cookie(token, 'invalid-signature'))).json(), null)
+    assert.equal(await (await call('get-session', cookie('expired-session'))).json(), null)
+    sqlite.prepare('DELETE FROM session WHERE token=?').run(token)
+    assert.equal(await (await call('get-session', cookie(token))).json(), null)
+
+    insert('logout-session', now + 60_000)
+    const logoutCookie = cookie('logout-session')
+    assert.equal((await call('sign-out', logoutCookie, 'POST')).status, 200)
+    assert.equal(await (await call('get-session', logoutCookie)).json(), null)
+  } finally { sqlite.close() }
+})
+
+test('optimized session rate limiter admits at most the shared database rule under concurrent load', async () => {
+  const { sessionRateLimitStorage } = await import('../server/auth-session-rate-limit')
+  const { sqlite, db } = database()
+  sqlite.exec(readFileSync(new URL('../migrations/accounts/0000_accounts.sql', import.meta.url), 'utf8'))
+  const limiter = sessionRateLimitStorage(db as unknown as NonNullable<CellEnv['ACCOUNTS_DB']>)
+  try {
+    const rule = { window: 10, max: 3 }
+    const values = await Promise.all(Array.from({ length: 10 }, () => limiter.consume('fixture-key', rule)))
+    assert.equal(values.filter(result => result.allowed).length, 3)
+    assert.ok(values.filter(result => !result.allowed).every(result => result.retryAfter! > 0))
+    const row = sqlite.prepare('SELECT count, last_request FROM rate_limit WHERE key=?').get('fixture-key')!
+    assert.equal(row.count, 3)
+    assert.equal((await limiter.consume('fixture-key', rule)).allowed, false)
+    assert.equal(sqlite.prepare('SELECT last_request FROM rate_limit WHERE key=?').get('fixture-key')?.last_request, row.last_request)
+    sqlite.prepare('UPDATE rate_limit SET last_request=? WHERE key=?').run(Date.now() - 10_001, 'fixture-key')
+    assert.equal((await limiter.consume('fixture-key', rule)).allowed, true)
+    assert.equal(sqlite.prepare('SELECT count FROM rate_limit WHERE key=?').get('fixture-key')?.count, 1)
+    assert.equal((await limiter.consume('other-key', rule)).allowed, true)
+  } finally { sqlite.close() }
+})

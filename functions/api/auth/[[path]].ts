@@ -1,7 +1,8 @@
 import { createAuth, type AuthEnv } from '../../../server/auth'
 
 export async function onRequest({ request, env }: { request: Request; env: AuthEnv }) {
-  const auth = createAuth(env)
+  const sessionRead = request.method === 'GET' && new URL(request.url).pathname === '/api/auth/get-session'
+  const auth = createAuth(env, sessionRead)
   if (!auth) return Response.json({ message: 'Authentication is unavailable.' }, {
     status: 503,
     headers: { 'Cache-Control': 'no-store' },
