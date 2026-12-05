@@ -43,7 +43,7 @@
 | 6 | `GET /api/cell/exchange` | 405 | 3 | 2 | 4 | 5 | 0 |
 | 7 | `GET /api/mcp` | 405 | 3 | 1 | 5 | 1 | 0 |
 
-Cloudflare 프로젝트 API의 `production_script_name`과 Pages Metrics GraphQL 집계의 스크립트 이름이 일치했다. 배포 뒤 14:59:00~15:07:10 UTC의 플랫폼 집계는 성공 36건, 오류 0건, CPU p50 **18.888ms**, p99 **79.595ms**였다. tail의 관측 창·집계 방식이 다르므로 두 수치를 병합하지 않았다. 대시보드의 Metrics 웹 화면은 로그인으로 이동해 제어권을 넘겼으며 화면 직접 확인은 대기 중이다. 요청별 로그 유입은 배포에 연결한 Wrangler tail에서 확인했다. [Pages Metrics와 CPU 시간](https://developers.cloudflare.com/pages/functions/metrics/)
+Cloudflare 프로젝트 API의 `production_script_name`과 Pages Metrics GraphQL 집계의 스크립트 이름이 일치했다. 배포 뒤 14:59:00~15:07:10 UTC의 플랫폼 집계는 성공 36건, 오류 0건, CPU p50 **18.888ms**, p99 **79.595ms**였다. tail의 관측 창·집계 방식이 다르므로 두 수치를 병합하지 않았다. 본인 결정으로 화면 직접 확인을 뮤즈의 Chrome Metrics 확인(최근 24시간 CPU 초과 906건, CPU p50 약 14.9ms)과 Pages Metrics API 집계의 방향 일치로 대체했다. 요청별 로그 유입은 배포에 연결한 Wrangler tail에서 확인했다. [Pages Metrics와 CPU 시간](https://developers.cloudflare.com/pages/functions/metrics/)
 
 ## 다음 최적화 후보
 
