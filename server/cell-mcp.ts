@@ -88,6 +88,10 @@ export function addTools(server: Server, cell: CellDatabase, submitter: { tokenI
     const { type, action } = entry
     const args = request.params.arguments ?? {}
     const manifest = scope?.registration.manifest
+    const properties = entry.tool.inputSchema.properties ?? {}
+    if (scope && Object.keys(args).some(key => !Object.hasOwn(properties, key))) {
+      throw new McpError(ErrorCode.InvalidParams, 'Unexpected plugin argument')
+    }
     // requiredContract is a store label. T04 sends no contract-name field;
     // the authenticated registration pins the converter name, version and target.
     const matches = (data: unknown) => manifest && isRecord(data)

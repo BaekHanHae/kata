@@ -466,6 +466,15 @@ test('Registered plugin scopes proposal and failure, keeps linked history and st
       evidence, conversion: { converter: first.converter, version: first.version, file: first.file, hash: version,
         attempt: proposalId, locations, firstFailure: first.id },
     } }
+    const lossReport = { attemptId: proposalId, coverage: { checked: [], unassessed: ['formula not examined'] }, entries: [] }
+    assert.deepEqual(validateManifest({ ...manifest, lossReport }), { issue: 'manifest-fields' })
+    await assert.rejects(tool('record_import_failure', { ...first, lossReport }), /Unexpected plugin argument/)
+    await assert.rejects(tool('estimate_propose', { ...args, lossReport }), /Unexpected plugin argument/)
+    await assert.rejects(tool('estimate_propose', { ...args, candidate: { ...args.candidate, lossReport } }), /Invalid candidate/)
+    await assert.rejects(tool('estimate_propose', { ...args, candidate: {
+      ...args.candidate, conversion: { ...args.candidate.conversion, lossReport },
+    } }), /Invalid candidate/)
+    assert.deepEqual(await listDrafts(cell), [])
     await assert.rejects(tool('estimate_propose', { ...args, candidate: {
       ...args.candidate, conversion: { ...args.candidate.conversion, converter: 'wrong-tool' },
     } }))
