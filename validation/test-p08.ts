@@ -96,8 +96,6 @@ test('guest links split payments, deduplicates retries and rejects overpayment a
   assert.equal(state.summary, null)
   assert.equal(state.payments.length, 2)
   await assert.rejects(saveLocalPayment(payment(bill.id, 'late', 1)), /cancelled-invoice/)
-  const follows = { ...fields, 원청구: 'doc:' + bill.id, 연결사유: 'replacement' }
-  await assert.rejects(saveDocument('invoice', follows, undefined, candidate('청구서', follows)), /cancelled-invoice-reference/)
   assert.ok(await saveDocument('invoice', fields, undefined, candidate('청구서', fields)))
 })
 

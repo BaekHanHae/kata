@@ -10,7 +10,7 @@ import { findDocument, pullDocuments, pullRevisions, pushDocuments, restoreDocum
 import { openCell, initializeCell } from '../server/cell-storage'
 import { createCellArchive } from '../src/core/cell-archive'
 import {
-  cacheDocuments, confirmRevisions, getDocument, importCellArchive, listDocuments, matchEstimate,
+  cacheDocuments, confirmRevisions, getDocument, importCellArchive, listDocuments, listRevisionHistory, matchEstimate,
   pendingRevisions, saveDocument, saveRevision, searchDocuments, type DocumentRecord,
 } from '../src/core/store'
 import {
@@ -53,8 +53,8 @@ function approved(type: string, fields: Candidates, evidence = sources(type, fie
   return { id, candidate: { evidence }, selected: Object.keys(tradeValues(type, fields)), individual: [] }
 }
 
-async function reviewed(type: string, fields: Candidates, id = crypto.randomUUID()): Promise<CloudDocument> {
-  const approval = approved(type, fields)
+async function reviewed(type: string, fields: Candidates, id = crypto.randomUUID(), evidence?: EvidenceBook): Promise<CloudDocument> {
+  const approval = approved(type, fields, evidence)
   return { id, type, fields, created_at: time, updated_at: time, typeVersion: 2,
     review: buildReview(type, fields, approval.candidate, approval.selected, [], actor, time, await reviewVersion(fields)) }
 }
@@ -140,7 +140,7 @@ test('R2 independent claims, copies, unknown lineage, cycles, duplicates, and in
   assert.equal(provenance({ 합계: '1110' }, { 합계: [claim('a', '1110'), claim('b', '1110')] })[0].issue, undefined)
 })
 
-test('R3 same buyer different quote is rejected locally and in D1; valid independent trade continues', async () => {
+test('R3 rejects a different trade and permits linked reissue only after cancellation, locally and in D1', async () => {
   const { cell } = await isolatedCell()
   const owner = account()
   const q1 = await saveDocument('estimate', quote, owner, approved('견적서', quote))
@@ -148,14 +148,66 @@ test('R3 same buyer different quote is rejected locally and in D1; valid indepen
   const good = invoice(q1.id)
   const bad = { ...good, 근거견적: 'doc:' + q2.id }
   await assert.rejects(saveDocument('invoice', bad, owner, approved('청구서', bad)), /different-trade/)
-  assert.deepEqual((await pushDocuments(cell, [localToCloud(q1), localToCloud(q2), await reviewed('청구서', bad),
-    await reviewed('청구서', good)])).map(result => result.status), ['inserted', 'inserted', 'rejected', 'inserted'])
   const original = await saveDocument('invoice', good, owner, approved('청구서', good))
+  assert.deepEqual((await pushDocuments(cell, [localToCloud(q1), localToCloud(q2), await reviewed('청구서', bad),
+    localToCloud(original)])).map(({ status, reason }) => [status, reason]),
+    [['inserted', undefined], ['inserted', undefined], ['rejected', 'different-trade'], ['inserted', undefined]])
+
   const replacement = { ...good, 원청구: 'doc:' + original.id, 연결사유: 'fixture reissue' }
-  assert.ok(await saveDocument('invoice', replacement, owner, approved('청구서', replacement)))
+  const approval = approved('청구서', replacement)
+  const proposed = await reviewed('청구서', replacement, approval.id, approval.candidate.evidence)
+  await assert.rejects(saveDocument('invoice', replacement, owner, approval), /estimate-cumulative-limit/)
+  assert.equal((await pushDocuments(cell, [proposed]))[0].reason, 'estimate-cumulative-limit')
+  assert.equal(await getDocument(proposed.id, owner), undefined)
+  assert.equal(await findDocument(cell, proposed.id), undefined)
+
   const cancel = await saveRevision(original, { ...original.fields, 상태: '취소' }, 'request', owner)
   assert.equal(cancel.fields.상태, '취소')
   assert.equal((await getDocument(original.id, owner))?.fields.상태, '발행됨')
+  await assert.rejects(saveDocument('invoice', replacement, owner, approval), /estimate-cumulative-limit/)
+  const pending = await pendingRevisions(owner)
+  assert.equal(pending.length, 1)
+  assert.equal((await pushDocuments(cell, pending.map(localToCloud)))[0].status, 'inserted')
+  await confirmRevisions(pending, owner)
+
+  const { root, revisions } = await listRevisionHistory(original.id, owner)
+  assert.equal(root.fields.상태, '발행됨')
+  assert.deepEqual(revisions.map(revision => revision.id), [cancel.revisionId])
+  assert.equal((await getDocument(original.id, owner))?.fields.상태, '취소')
+  assert.deepEqual((await pullRevisions(cell, original.id)).map(revision => revision.id), [cancel.revisionId])
+  assert.equal((await readTypedDocuments(cell, '청구서', original.id)).document, null)
+
+  const evidence = sources('청구서', replacement)
+  const position = '항목.0.수량'
+  evidence[position] = [claim('cancelled-original-evidence', good.항목[0].수량, {
+    kind: 'cell', original: original.id, version: 'base', position,
+    observation: original.review!.fields[position].evidence[0].source.observation,
+  })]
+  const invalidEvidence = approved('청구서', replacement, evidence)
+  await assert.rejects(saveDocument('invoice', replacement, owner, invalidEvidence), /cancelled-invoice-reference/)
+  const usingCancelled = await reviewed('청구서', replacement, invalidEvidence.id, evidence)
+  assert.equal((await pushDocuments(cell, [usingCancelled]))[0].reason, 'cancelled-invoice-reference')
+
+  const reissued = await saveDocument('invoice', replacement, owner, approval)
+  assert.equal((await pushDocuments(cell, [proposed]))[0].status, 'inserted')
+  for (const document of [await getDocument(reissued.id, owner), (await readTypedDocuments(cell, '청구서', proposed.id)).document]) {
+    assert.equal(document?.fields.원청구, 'doc:' + original.id)
+    assert.equal(document.fields.근거견적, 'doc:' + q1.id)
+    assert.equal(document.fields.거래근거, 'doc:' + q1.id)
+    assert.equal(document.review?.fields.합계.value, '1100')
+  }
+  const historyLink = await cell.rows(
+    `SELECT to_doc FROM ${cell.table('relations')} WHERE from_doc = ? AND field = ?`, [proposed.id, '원청구'])
+  assert.equal(historyLink.length, 1)
+  assert.equal(historyLink[0].to_doc, original.id)
+
+  // An active source invoice blocks reissue even when the two amounts fit the estimate.
+  const part = { ...invoice(q2.id), 항목: [{ ...quote.항목[0], 수량: 1 }], 소비세: 50, 연결사유: 'fixture partial bill' }
+  const activePart = await saveDocument('invoice', part, owner, approved('청구서', part))
+  assert.equal((await pushDocuments(cell, [localToCloud(activePart)]))[0].status, 'inserted')
+  const reissuePart = { ...part, 원청구: 'doc:' + activePart.id }
+  await assert.rejects(saveDocument('invoice', reissuePart, owner, approved('청구서', reissuePart)), /reissue-original-not-cancelled/)
+  assert.equal((await pushDocuments(cell, [await reviewed('청구서', reissuePart)]))[0].reason, 'reissue-original-not-cancelled')
 })
 
 test('R4 conversion contract, failed import listing, and new converter version connected to first failure', async () => {

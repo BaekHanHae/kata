@@ -43,7 +43,7 @@ export function invoiceBalance(invoice: TradeRecord | undefined, payments: Payme
 
 export function invoiceMoneyIssue(candidate: TradeRecord, records: DocumentRecord[], payments: Payment[]) {
   if (!candidate.review) return
-  const heads = invoiceHeads(records)
+  const heads = invoiceHeads(records, false)
   if (cellEvidence(candidate.review).some(({ evidence }) => heads.get(evidence.source.original)?.fields.상태 === '취소')) {
     return 'cancelled-invoice-reference'
   }
@@ -51,8 +51,6 @@ export function invoiceMoneyIssue(candidate: TradeRecord, records: DocumentRecor
   const active = heads.get(candidate.id)
   if (active?.fields.상태 === '취소') return 'cancelled-invoice'
   if (candidate.fields.상태 === '취소' || candidate.fields.상태 === '작성중') return
-  const original = candidate.fields.원청구
-  if (typeof original === 'string' && heads.get(original.slice(4))?.fields.상태 === '취소') return 'cancelled-invoice-reference'
   const root = candidate.fields.근거견적
   const base = records.find(record => 'doc:' + record.id === root)
   const pin = candidate.fields.견적개정
@@ -70,6 +68,10 @@ export function invoiceMoneyIssue(candidate: TradeRecord, records: DocumentRecor
     if (typeof amount === 'string') cumulative = addYen(cumulative, amount)
   }
   if (compareYen(String(cumulative), limit) > 0) return 'estimate-cumulative-limit'
+  const original = candidate.fields.원청구
+  if (typeof original === 'string' && heads.get(original.slice(4))?.fields.상태 !== '취소') {
+    return 'reissue-original-not-cancelled'
+  }
   if (invoiceBalance(candidate, payments)?.overpaid) return 'invoice-overpaid'
 }
 
