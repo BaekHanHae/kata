@@ -1,3 +1,4 @@
+import { profileStep } from './cpu-profile-probe'
 import { activatePlugin, deactivatePlugin, issuePluginCredential, listPluginAttempts, listPlugins, readPluginScope, registerPlugin } from '../server/cell-plugins'
 import { pluginCatalog, reviewChecks, validateManifest } from '../src/core/plugin-store'
 import assert from 'node:assert/strict'
@@ -104,6 +105,7 @@ test('R1 confirmed invoice reopens with item, tax, and calculation evidence; leg
   })
   candidate.candidate.evidence['항목.0.수량'] = [cellClaim]
   const result = await saveDocument('invoice', fields, owner, candidate)
+  assert.equal((await profileStep('local search', () => searchDocuments({ ...query, words: 'Harness invoice' }, owner))).documents.length, 1)
   const reopened = await getDocument(result.id, owner)
   assert.equal(reopened?.review?.fields.합계.value, '1100')
   assert.equal(reopened?.review?.fields.소비세.value, 100)
@@ -357,8 +359,9 @@ test('MCP agent proposals stay pending and cannot use the registered plugin tool
     const invalid = await tool('estimate_propose', { fields: quote, input: 'plugin' }).catch(() => undefined)
     assert.ok(!invalid || invalid.isError)
     const proposalId = crypto.randomUUID()
-    assert.equal((await tool('estimate_propose', { fields: quote, proposalId })).structuredContent?.draftId, proposalId)
-    assert.equal((await tool('estimate_read', { id: proposalId })).structuredContent?.document, null)
+    assert.equal((await profileStep('MCP estimate_propose', () => tool('estimate_propose', { fields: quote, proposalId }))).structuredContent?.draftId, proposalId)
+    assert.equal((await profileStep('MCP estimate_read', () => tool('estimate_read', { id: proposalId }))).structuredContent?.document, null)
+    assert.equal((await profileStep('MCP estimate_validate', () => tool('estimate_validate', { fields: quote }))).structuredContent?.valid, true)
     assert.equal((await listDrafts(cell)).length, 1)
     assert.equal((await listImportFailures(cell)).length, 0)
   } finally { await client.close(); await server.close() }

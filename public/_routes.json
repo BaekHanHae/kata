@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "include": [
+    "/api/mcp",
+    "/api/documents",
+    "/api/auth/*",
+    "/api/cell/tokens",
+    "/api/cell/status",
+    "/api/cell/start",
+    "/api/cell/plugins",
+    "/api/cell/payments",
+    "/api/cell/library",
+    "/api/cell/exchange",
+    "/api/cell/drafts"
+  ],
+  "exclude": []
+}

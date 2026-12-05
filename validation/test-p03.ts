@@ -1,3 +1,4 @@
+import { profileStep } from './cpu-profile-probe'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
@@ -47,7 +48,7 @@ const issue = (path: string, code: string) => (error: unknown) => error instance
 
 test('preview keeps both types, chain and all five examples without writes; apply is idempotent', async () => {
   const { cell, db, counts, writes } = fixture()
-  const preview = await previewCellLibraryPack(cell, serialize())
+  const preview = await profileStep('library preview', () => previewCellLibraryPack(cell, serialize()))
   assert.equal(writes(), 0)
   assert.deepEqual(preview.pack, sample)
   assert.equal(preview.fileHash, createHash('sha256').update(serialize()).digest('hex'))
@@ -55,7 +56,7 @@ test('preview keeps both types, chain and all five examples without writes; appl
   assert.equal(preview.evidence.registration, 'draft')
   assert.equal(preview.evidence.simulation, 'not-run')
   assert.deepEqual(preview.evidence.issues, [])
-  const applied = await applyCellLibraryPack(cell, serialize(), preview.confirmation, 'fixture-user')
+  const applied = await profileStep('library apply', () => applyCellLibraryPack(cell, serialize(), preview.confirmation, 'fixture-user'))
   assert.equal(applied.state, 'applied')
   assert.deepEqual(counts(), [1, 2, 2])
   const again = await applyCellLibraryPack(cell, serialize(sample) + '\n', preview.confirmation, 'fixture-user')

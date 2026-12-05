@@ -1,3 +1,4 @@
+import { profileStep } from './cpu-profile-probe'
 import assert from 'node:assert/strict'
 import { createHmac } from 'node:crypto'
 import { test } from 'node:test'
@@ -316,6 +317,8 @@ test('product exchange serializes account revocation and restores a missing reje
   const { findDocument } = await import('../server/cell-documents')
   const { exportQuotePdf, QuoteExportIssue } = await import('../src/export/quote-export')
   const { exchangeApi } = await import('../server/exchange-api')
+  const { cellApi } = await import('../server/cell-api')
+  const { createAuth } = await import('../server/auth')
   const kanban = readFileSync(new URL('../templates/library/dev-project-kanban.pack.json', import.meta.url), 'utf8')
   const library = await previewCellLibraryPack(a, kanban)
   assert.equal((await applyCellLibraryPack(a, kanban, library.confirmation, 'fixture-a')).state, 'applied')
@@ -345,7 +348,17 @@ test('product exchange serializes account revocation and restores a missing reje
   const timestamp = Date.now()
   accounts.sqlite.prepare('INSERT INTO session (id, expires_at, token, created_at, updated_at, user_id) VALUES (?, ?, ?, ?, ?, ?)')
     .run(crypto.randomUUID(), timestamp + 60_000, sessionToken, timestamp, timestamp, 'fixture-a')
-  const response = await exchangeApi({ env: { ...env, BETTER_AUTH_URL: origin, BETTER_AUTH_SECRET: secret },
+  const sessionEnv = { ...env, BETTER_AUTH_URL: origin, BETTER_AUTH_SECRET: secret }
+  const sessionHeaders = { Cookie: '__Secure-better-auth.session_token=' + encodeURIComponent(sessionToken + '.' + signature) }
+  const auth = createAuth(sessionEnv)!
+  const authenticated = await profileStep('auth session', () => auth.api.getSession({ headers: new Headers(sessionHeaders), query: { disableRefresh: true } }))
+  assert.equal(authenticated?.user.id, 'fixture-a')
+  const pulled = await profileStep('GET /api/documents', () => cellApi('documents')({
+    env: sessionEnv, request: new Request(origin + '/api/documents', { headers: sessionHeaders }),
+  }))
+  assert.equal(pulled.status, 200)
+  assert.ok((await pulled.json() as { documents: { id: string }[] }).documents.some(row => row.id === document.id))
+  const response = await exchangeApi({ env: sessionEnv,
     request: new Request(origin + '/api/cell/exchange', {
       method: 'POST',
       headers: { Origin: origin, 'Content-Type': 'application/json', 'X-Kata-User': 'fixture-a',
@@ -361,10 +374,10 @@ test('product exchange serializes account revocation and restores a missing reje
   assert.equal((await B('status')).invites[0].status, 'issued')
   const send = { id: document.id, revision: 'base', peer: bKey.address, code, selected: Object.keys(quote).filter(name => name !== '메모') }
   const preview = await A('preview', send)
-  const { file } = await A('seal', { ...send, confirmation: preview.confirmation })
+  const { file } = await profileStep('exchange seal', () => A('seal', { ...send, confirmation: preview.confirmation }))
   const old = await (await d1ExchangeStore(b)).read()
   const { file: oldBackup } = await B('backup-journal')
-  const received = await B('receive', { file })
+  const received = await profileStep('exchange receive', () => B('receive', { file }))
   assert.equal((await B('status')).invites[0].status, 'consumed')
   const review = await B('inspect', { id: received.id })
   assert.equal((await B('decide', { id: received.id, confirmation: review.confirmation })).status, 'rejected')
