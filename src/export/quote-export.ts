@@ -1,3 +1,4 @@
+import { quoteRenderSupport, quoteRendererRelease, quoteRenderContract as exportContract } from '../core/codec-support'
 import { validateManifest, type Manifest } from '../core/plugin-store'
 import { findBuiltinType } from '../core/builtin-types'
 import type { DocumentRecord } from '../core/store'
@@ -5,9 +6,8 @@ import { reviewVersion, stable, validReview, tradeValues } from '../core/trade-r
 import { validate, type EstimateItem } from '../core/validator'
 import { quoteSkin, type QuoteCopy, type QuoteSkin } from './quote-skin'
 
-const exportContract = { id: 'kata-export-renderer', version: 1 }
 const quoteManifest: Manifest = {
-  manifestVersion: 1, id: 'kata-typst-quotation', name: 'Typst quotation PDF', version: '1.0.0', kind: 'export-renderer',
+  manifestVersion: 1, ...quoteRendererRelease, name: 'Typst quotation PDF', kind: 'export-renderer',
   requiredContract: exportContract,
   inputFormats: [{ mediaType: 'application/json', extensions: [] }],
   targetTypes: [quoteSkin.targetType],
@@ -29,7 +29,7 @@ type Engine = {
 export async function prepareQuoteExport(record: DocumentRecord, skin: QuoteSkin = quoteSkin): Promise<QuoteCopy> {
   const type = findBuiltinType(record.type, record.typeVersion)
   const latest = findBuiltinType(record.type)
-  if (record.typeVersion !== 2 || record.type !== '견적서' || !type || !latest) {
+  if (record.typeVersion !== quoteRenderSupport.type.typeVersion || record.type !== quoteRenderSupport.type.typeName || !type || !latest) {
     throw new QuoteExportIssue('input', '/typeVersion', 'unsupported-type')
   }
   if (skin.targetType.typeName !== record.type || skin.targetType.typeVersion !== record.typeVersion) {

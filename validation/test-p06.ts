@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createHmac } from 'node:crypto'
 import { test } from 'node:test'
 import { DatabaseSync } from 'node:sqlite'
 import { readFileSync } from 'node:fs'
@@ -31,6 +32,11 @@ function database() {
           async first() { return sqlite.prepare(sql).get(...params) ?? null },
           async run() { return this.execute() },
           async all() { return this.execute() },
+          async raw() {
+            const query = sqlite.prepare(sql)
+            query.setReturnArrays(true)
+            return query.all(...params)
+          },
         }
       },
     }
@@ -306,6 +312,50 @@ test('product exchange serializes account revocation and restores a missing reje
   if (typeof document === 'string') assert.fail(document)
   assert.equal((await insertDocument(a, document)).status, 'inserted')
   const code = (await B('invite', { peer: aKey.address, type: '견적서' })).code
+  const { applyCellLibraryPack, previewCellLibraryPack } = await import('../server/cell-library')
+  const { findDocument } = await import('../server/cell-documents')
+  const { exportQuotePdf, QuoteExportIssue } = await import('../src/export/quote-export')
+  const { exchangeApi } = await import('../server/exchange-api')
+  const kanban = readFileSync(new URL('../templates/library/dev-project-kanban.pack.json', import.meta.url), 'utf8')
+  const library = await previewCellLibraryPack(a, kanban)
+  assert.equal((await applyCellLibraryPack(a, kanban, library.confirmation, 'fixture-a')).state, 'applied')
+  const definitions = await Promise.all(library.mapping.map(({ documentId }) => findDocument(a, documentId)))
+  const project = definitions.find(entry => (entry?.fields.정의 as { name?: string } | undefined)?.name === '프로젝트')
+  assert.ok(project)
+  assert.equal((project.fields.정의 as { revision: number }).revision, 1)
+  const projectRecord = decode({ id: crypto.randomUUID(), type: '사용자 정의 문서', typeVersion: 1, fields: {
+    타입정의: 'doc:' + project.id, 정의: project.fields.정의, 값: { 이름: 'P07 프로젝트', 상태: '진행중' },
+  }, created_at: at, updated_at: at })
+  if (typeof projectRecord === 'string') assert.fail(projectRecord)
+  assert.equal((await insertDocument(a, projectRecord)).status, 'inserted')
+  const savedProject = await (await d1ExchangeStore(a)).readDocument(projectRecord.id, 'base')
+  assert.ok(savedProject)
+  let compilerLoads = 0
+  await assert.rejects(exportQuotePdf(savedProject, async () => {
+    compilerLoads += 1
+    throw new Error('unexpected compiler load')
+  }), (error: unknown) => error instanceof QuoteExportIssue && error.stage === 'input'
+    && error.path === '/typeVersion' && error.code === 'unsupported-type')
+  assert.equal(compilerLoads, 0)
+
+  const origin = 'https://phase1-fixture.invalid'
+  const secret = crypto.randomUUID() + crypto.randomUUID()
+  const sessionToken = crypto.randomUUID()
+  const signature = createHmac('sha256', secret).update(sessionToken).digest('base64')
+  const timestamp = Date.now()
+  accounts.sqlite.prepare('INSERT INTO session (id, expires_at, token, created_at, updated_at, user_id) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(crypto.randomUUID(), timestamp + 60_000, sessionToken, timestamp, timestamp, 'fixture-a')
+  const response = await exchangeApi({ env: { ...env, BETTER_AUTH_URL: origin, BETTER_AUTH_SECRET: secret },
+    request: new Request(origin + '/api/cell/exchange', {
+      method: 'POST',
+      headers: { Origin: origin, 'Content-Type': 'application/json', 'X-Kata-User': 'fixture-a',
+        Cookie: '__Secure-better-auth.session_token=' + encodeURIComponent(sessionToken + '.' + signature) },
+      body: JSON.stringify({ action: 'preview', id: projectRecord.id, revision: 'base', peer: bKey.address, code, selected: ['이름'] }),
+    }),
+  })
+  assert.deepEqual([response.status, await response.json()], [422, { message: 'not-confirmed' }])
+  assert.equal((await (await d1ExchangeStore(a)).read()).state.outgoing.length, 0)
+  assert.equal((await (await d1ExchangeStore(b)).read()).state.incoming.length, 0)
   const matrix = qr.create(code)
   assert.equal(matrix.segments.map((segment: { data: { toString(): string } }) => Buffer.from(segment.data as unknown as Uint8Array).toString('utf8')).join(''), code)
   assert.equal((await B('status')).invites[0].status, 'issued')

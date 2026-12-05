@@ -414,6 +414,45 @@ test('Plugin manifests reject ranges, underdeclared connections, missing fields,
   assert.deepEqual(validateManifest(incomplete), { issue: 'manifest-fields' })
 })
 
+test('P1-2 exact registration reuses one row and rejects conflicting or unapproved declarations', async () => {
+  const { cell } = await isolatedCell()
+  const { manifest, releaseHash, descriptor } = pluginCatalog[0]
+  const register = (input = manifest, hash = releaseHash, connections?: unknown, declaration: unknown = descriptor) =>
+    registerPlugin(cell, actor, input, hash, connections, declaration)
+  const [first, second] = await Promise.all([register(), register()])
+  assert.equal(first.id, second.id)
+  assert.equal(first.cellId, cell.id)
+  assert.deepEqual(first.descriptor, descriptor)
+  assert.deepEqual((await registerPlugin(cell, actor, manifest, releaseHash)).descriptor, descriptor)
+  assert.deepEqual((await listPlugins(cell)).registrations.map(row => row.id), [first.id])
+
+  await assert.rejects(register(manifest, 'a'.repeat(64)), /release-conflict/)
+  await assert.rejects(register({ ...manifest, name: 'Changed declaration' }), /release-conflict/)
+  await assert.rejects(register(manifest, releaseHash, [], { ...descriptor, codecId: 'other-codec' }), /release-conflict/)
+  await assert.rejects(register(manifest, releaseHash, [], { ...descriptor, permissions: { ...descriptor.permissions,
+    tools: [...descriptor.permissions.tools, 'invoice_propose'] } }), /release-conflict/)
+  await assert.rejects(register({ ...manifest, version: '^0.3.2' }), /release/)
+  await assert.rejects(register(manifest, releaseHash, [], { ...descriptor, version: '^0.3.2' }), /invalid-descriptor/)
+  await assert.rejects(register(manifest, releaseHash, [], { ...descriptor, descriptorVersion: 2 }), /invalid-descriptor/)
+  await assert.rejects(register({ ...manifest, requiredContract: { ...manifest.requiredContract, version: 2 } }), /unsupported-contract/)
+  await assert.rejects(register(manifest, releaseHash, [{ kind: 'external-api', id: 'fixture' }]), /undeclared-connection/)
+  assert.deepEqual((await listPlugins(cell)).registrations.map(row => [row.id, row.active]), [[first.id, false]])
+  await assert.rejects(issuePluginCredential(cell, actor, first.id), /registration-inactive/)
+  const table = cell.table('types')
+  const [stored] = await cell.rows(`SELECT schema FROM ${table} WHERE name=? AND version=2`, ['견적서'])
+  const setSchema = (schema: string) => cell.batch([{ sql: `UPDATE ${table} SET schema=? WHERE name=? AND version=2`,
+    params: [schema, '견적서'] }])
+  await setSchema('{}')
+  await assert.rejects(activatePlugin(cell, actor, first.id, [...reviewChecks]), /incompatible-target-type/)
+  await setSchema(String(stored.schema))
+  await activatePlugin(cell, actor, first.id, [...reviewChecks])
+  const credential = await issuePluginCredential(cell, actor, first.id)
+  assert.ok(await readPluginScope(cell, first.id, credential))
+  await setSchema('{}')
+  await assert.rejects(issuePluginCredential(cell, actor, first.id), /registration-inactive/)
+  assert.equal(await readPluginScope(cell, first.id, credential), undefined)
+})
+
 test('Registered plugin scopes proposal and failure, keeps linked history and stops stale writes after deactivation', async () => {
   const { Client } = await import('@modelcontextprotocol/sdk/client/index.js')
   const { Server } = await import('@modelcontextprotocol/sdk/server/index.js')
@@ -498,7 +537,9 @@ test('Registered plugin scopes proposal and failure, keeps linked history and st
     assert.equal((await confirmDraft(cell, row.id, actor, row.version, Object.keys(evidence), [], second)).outcome, 'confirmed')
     await deactivatePlugin(cell, actor, registration.id)
     assert.equal(await readPluginScope(cell, registration.id, credential), undefined)
-    await assert.rejects(tool('record_import_failure', { ...first, id: crypto.randomUUID() }))
+    assert.deepEqual((await client.listTools()).tools, [])
+    await assert.rejects(issuePluginCredential(cell, actor, registration.id), /registration-inactive/)
+    await assert.rejects(tool('record_import_failure', { ...first, id: crypto.randomUUID() }), /Tool unavailable/)
     const refused = crypto.randomUUID()
     await assert.rejects(tool('estimate_propose', { ...args, proposalId: refused,
       candidate: { ...args.candidate, conversion: { ...args.candidate.conversion, attempt: refused } },

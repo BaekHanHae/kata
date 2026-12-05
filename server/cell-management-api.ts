@@ -66,7 +66,7 @@ export function cellManagementApi(resource: 'tokens' | 'drafts' | 'plugins' | 'p
         }
         if (method === 'POST') {
           if (data.action === 'register') {
-            return reply({ registration: await registerPlugin(cell, userId, data.manifest, data.releaseHash, data.requestedConnections) })
+            return reply({ registration: await registerPlugin(cell, userId, data.manifest, data.releaseHash, data.requestedConnections, data.descriptor) })
           }
           if (typeof data.id === 'string' && data.action === 'activate') {
             return reply({ registration: await activatePlugin(cell, userId, data.id, data.checks) })

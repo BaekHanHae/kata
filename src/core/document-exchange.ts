@@ -1,3 +1,4 @@
+import { transferSupport } from './codec-support'
 import { findBuiltinType } from './builtin-types'
 import { buildReview, confirmedTrade, reviewVersion, stable, tradeValues, usableTrade, validBook, validReview,
   type EvidenceBook } from './trade-review'
@@ -8,7 +9,8 @@ import { protectTransfer, readTransfer, sameTransferKey,
 
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/
 const digest = /^[a-f0-9]{64}$/
-const supported = (type: unknown): type is TransferType => type === '견적서' || type === '청구서'
+const supported = (type: unknown, version = 2): type is TransferType =>
+  transferSupport.some(entry => entry.type.typeName === type && entry.type.typeVersion === version)
 const referenceFields = ['근거견적', '견적개정', '거래근거', '원청구', '개정원본']
 
 type Origin = { cell: string; document: string; revision: string }
@@ -45,7 +47,7 @@ export type ExchangeAuthority = {
 }
 
 function eligible(document: DocumentRecord | undefined): document is DocumentRecord & { type: TransferType } {
-  return !!document && supported(document.type) && document.typeVersion === 2 && !document.pendingRevision
+  return !!document && document.typeVersion !== undefined && supported(document.type, document.typeVersion) && !document.pendingRevision
     && usableTrade(document.type, document.fields, document.review)
 }
 

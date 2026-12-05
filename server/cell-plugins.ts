@@ -1,6 +1,8 @@
 import {
   pluginCatalog, reviewChecks, supportsRelease, validateManifest, type Manifest, type PluginAttempt, type PluginRegistration,
 } from '../src/core/plugin-store'
+import { validateCodecDescriptor } from '../src/core/codec-contract'
+import { findBuiltinType } from '../src/core/builtin-types'
 import { canonicalFields } from '../src/core/sync-documents'
 import { estimateSchema } from '../src/core/validator'
 import { findCell, openCell, type CellDatabase, type CellEnv } from './cell-storage'
@@ -15,15 +17,30 @@ const digest = async (value: string) => hex(new Uint8Array(await crypto.subtle.d
 export class PluginStoreError extends Error {}
 
 function catalogRelease(manifest: Manifest, hash: string) {
-  return pluginCatalog.find(release => release.releaseHash === hash && supportsRelease(manifest)
+  const release = pluginCatalog.find(release => release.releaseHash === hash && supportsRelease(manifest)
     && canonicalFields(release.manifest) === canonicalFields(manifest))
+  if (!release) return
+  const parsed = validateCodecDescriptor(release.descriptor)
+  if (!parsed.valid) return
+  const descriptor = parsed.value
+  const inputs = descriptor.formats.input.map(format =>
+    ({ mediaType: format.mediaType, extensions: format.kind === 'file' ? format.extensions : [] }))
+  if (descriptor.codecId !== manifest.id || descriptor.version !== manifest.version || descriptor.releaseHash !== hash
+    || canonicalFields(descriptor.transportContract) !== canonicalFields(manifest.requiredContract)
+    || canonicalFields(inputs) !== canonicalFields(manifest.inputFormats)
+    || canonicalFields(descriptor.permissions.requiredConnections) !== canonicalFields(manifest.requiredConnections)
+    || canonicalFields(descriptor.types) !== canonicalFields(manifest.targetTypes.map(target =>
+      ({ type: { kind: 'builtin', ...target }, direction: 'output' })))) return
+  return { release, descriptor }
 }
 
 function registration(cell: CellDatabase, row: Record<string, unknown>): PluginRegistration {
   const manifest = JSON.parse(String(row.manifest)) as Manifest
   const releaseHash = String(row.release_hash)
   const optional = (key: string) => typeof row[key] === 'string' ? row[key] : undefined
-  return { id: String(row.id), cellId: cell.id, manifest, releaseHash, compatible: !!catalogRelease(manifest, releaseHash),
+  const pinned = row.plugin_id === manifest.id && row.release_version === manifest.version
+    ? catalogRelease(manifest, releaseHash) : undefined
+  return { id: String(row.id), cellId: cell.id, manifest, releaseHash, compatible: !!pinned, descriptor: pinned?.descriptor,
     registeredAt: String(row.registered_at), registeredBy: String(row.registered_by), active: Number(row.active) === 1,
     activatedAt: optional('activated_at'), activatedBy: optional('activated_by'),
     deactivatedAt: optional('deactivated_at'), deactivatedBy: optional('deactivated_by') }
@@ -41,11 +58,17 @@ export async function listPlugins(cell: CellDatabase, after = '') {
   return { catalog: pluginCatalog, registrations, next: rows.length > pageSize ? registrations.at(-1)?.id : undefined }
 }
 
-export async function registerPlugin(cell: CellDatabase, actor: string, manifest: unknown, hash: unknown, connections?: unknown) {
+export async function registerPlugin(cell: CellDatabase, actor: string, manifest: unknown, hash: unknown, connections?: unknown,
+  declaration?: unknown) {
   const result = validateManifest(manifest, connections)
   if ('issue' in result) throw new PluginStoreError(result.issue)
-  if (typeof hash !== 'string' || !catalogRelease(result.manifest, hash)) {
-    throw new PluginStoreError('릴리스·계약·대상 타입이 카탈로그와 일치해야 합니다 / Match the catalog release, contract and target type.')
+  const pinned = typeof hash === 'string' ? catalogRelease(result.manifest, hash) : undefined
+  if (!supportsRelease(result.manifest)) throw new PluginStoreError('unsupported-contract-or-target')
+  if (!pinned) throw new PluginStoreError('release-conflict')
+  if (declaration !== undefined) {
+    const parsed = validateCodecDescriptor(declaration)
+    if (!parsed.valid) throw new PluginStoreError('invalid-descriptor')
+    if (canonicalFields(parsed.value) !== canonicalFields(pinned.descriptor)) throw new PluginStoreError('release-conflict')
   }
   const { id, version } = result.manifest
   const table = cell.table('plugin_registrations')
@@ -55,7 +78,7 @@ export async function registerPlugin(cell: CellDatabase, actor: string, manifest
       params: [estimateSchema.type_name, String(estimateSchema.type_version), JSON.stringify(estimateSchema)] },
     { sql: `INSERT INTO ${table} (id,plugin_id,release_version,release_hash,manifest,registered_by,registered_at)
       VALUES (?,?,?,?,?,?,?) ON CONFLICT(plugin_id,release_version) DO NOTHING`,
-      params: [crypto.randomUUID(), id, version, hash, canonicalFields(result.manifest), actor, new Date().toISOString()] },
+      params: [crypto.randomUUID(), id, version, pinned.release.releaseHash, canonicalFields(result.manifest), actor, new Date().toISOString()] },
     { sql: `SELECT * FROM ${table} WHERE plugin_id = ? AND release_version = ?`, params: [id, version] },
   ])
   const row = selected.results?.[0]
@@ -63,15 +86,22 @@ export async function registerPlugin(cell: CellDatabase, actor: string, manifest
   return registration(cell, row)
 }
 
+async function hasTargetType(cell: CellDatabase, registration: PluginRegistration) {
+  const [type] = registration.manifest.targetTypes
+  const expected = findBuiltinType(type.typeName, type.typeVersion)
+  const [row] = await cell.rows(`SELECT schema FROM ${cell.table('types')} WHERE name = ? AND version = ?`,
+    [type.typeName, String(type.typeVersion)])
+  if (!expected || typeof row?.schema !== 'string') return false
+  try { return canonicalFields(JSON.parse(row.schema)) === canonicalFields(expected) }
+  catch { return false }
+}
+
 export async function activatePlugin(cell: CellDatabase, actor: string, id: string, checks: unknown) {
   if (!uuidPattern.test(id) || !Array.isArray(checks) || checks.length !== reviewChecks.length
     || !reviewChecks.every(check => checks.includes(check))) throw new PluginStoreError('incomplete-verification')
   const current = await findRegistration(cell, id)
   if (!current.compatible) throw new PluginStoreError('incompatible-release')
-  const type = current.manifest.targetTypes[0]
-  const [schema] = await cell.rows(`SELECT version FROM ${cell.table('types')} WHERE name = ? AND version = ?`,
-    [type.typeName, String(type.typeVersion)])
-  if (!schema) throw new PluginStoreError('incompatible-target-type')
+  if (!await hasTargetType(cell, current)) throw new PluginStoreError('incompatible-target-type')
   const table = cell.table('plugin_registrations')
   const now = new Date().toISOString()
   await cell.batch([
@@ -94,7 +124,7 @@ export async function deactivatePlugin(cell: CellDatabase, actor: string, id: st
 export async function issuePluginCredential(cell: CellDatabase, userId: string, id: string) {
   if (!accountKey.test(userId) || !uuidPattern.test(id)) throw new PluginStoreError('registration-not-found')
   const current = await findRegistration(cell, id)
-  if (!current.active || !current.compatible) throw new PluginStoreError('registration-inactive')
+  if (!current.active || !current.compatible || !await hasTargetType(cell, current)) throw new PluginStoreError('registration-inactive')
   const token = 'kata_plugin.' + userId + '.' + id + '.' + hex(crypto.getRandomValues(new Uint8Array(32)))
   const [result] = await cell.batch([{ sql: `UPDATE ${cell.table('plugin_registrations')} SET credential_hash=?,credential_id=?
     WHERE id=? AND active=1 AND activated_at=?`, params: [await digest(token), crypto.randomUUID(), id, current.activatedAt!] }])
@@ -106,11 +136,19 @@ export type PluginScope = { registration: PluginRegistration; tokenId: string; h
 
 export function pluginWriteGuard(cell: CellDatabase, scope?: PluginScope) {
   if (!scope) return { sql: '1', params: [] }
+  if (scope.registration.cellId !== cell.id || !scope.registration.descriptor) return { sql: '0', params: [] }
   return {
     sql: `EXISTS (SELECT 1 FROM ${cell.table('plugin_registrations')}
-      WHERE id=? AND active=1 AND credential_hash=? AND credential_id=? AND release_hash=?)`,
-    params: [scope.registration.id, scope.hash, scope.tokenId, scope.registration.releaseHash],
+      WHERE id=? AND active=1 AND credential_hash=? AND credential_id=? AND release_hash=?
+        AND plugin_id=? AND release_version=? AND manifest=?)`,
+    params: [scope.registration.id, scope.hash, scope.tokenId, scope.registration.releaseHash,
+      scope.registration.manifest.id, scope.registration.manifest.version, canonicalFields(scope.registration.manifest)],
   }
+}
+
+export async function pluginScopeCurrent(cell: CellDatabase, scope: PluginScope) {
+  const guard = pluginWriteGuard(cell, scope)
+  return (await cell.rows(`SELECT 1 WHERE ${guard.sql}`, guard.params)).length > 0 && await hasTargetType(cell, scope.registration)
 }
 
 export async function readPluginScope(cell: CellDatabase, registrationId: string, token: string) {
@@ -122,7 +160,7 @@ export async function readPluginScope(cell: CellDatabase, registrationId: string
     WHERE id=? AND credential_hash=? AND active=1`, [registrationId, hash])
   if (!row || typeof row.credential_id !== 'string') return
   const entry = registration(cell, row)
-  if (entry.compatible) return { registration: entry, tokenId: row.credential_id, hash }
+  if (entry.compatible && await hasTargetType(cell, entry)) return { registration: entry, tokenId: row.credential_id, hash }
 }
 
 const credentialPattern = new RegExp('^Bearer (kata_plugin\\.([A-Za-z0-9_-]{1,128})\\.(' + uuid + ')\\.[a-f0-9]{64})$')

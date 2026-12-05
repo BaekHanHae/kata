@@ -1,13 +1,14 @@
 import { reviewVersion, stable } from './trade-review'
 
-const format = 'kata-document-transfer'
-const formatVersion = 1
+import { transferContract, transferSupport } from './codec-support'
+
+const { id: format, version: formatVersion } = transferContract
 export const protection = 'P256-ES256-ECDH-HKDF-SHA256-A256GCM-v1'
 const utf8 = new TextEncoder()
 const decode = new TextDecoder('utf-8', { fatal: true })
 const maxBytes = 512 * 1024
 
-export type TransferType = '견적서' | '청구서'
+export type TransferType = typeof transferSupport[number]['type']['typeName']
 export type ReceiptStatus = 'received' | 'rejected' | 'confirmed'
 export type PublicTransferKey = {
   address: string; version: number; signing: string; encryption: string; fingerprint: string

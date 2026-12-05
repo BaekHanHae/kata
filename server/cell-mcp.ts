@@ -5,7 +5,7 @@ import { draftSchemas, type FieldIssue } from '../src/core/validator'
 import { fieldIssues, isRecord, readTypedDocuments, referenceIssues } from './cell-documents'
 import { parseCandidate, proposeDraft, recordImportFailure } from './cell-drafts'
 import { findCell, openCell, initializeCell, type CellDatabase, type CellEnv } from './cell-storage'
-import { authenticatePlugin, type PluginScope } from './cell-plugins'
+import { authenticatePlugin, pluginScopeCurrent, type PluginScope } from './cell-plugins'
 import { authenticateCellToken } from './cell-tokens'
 
 const docId = { type: 'string', pattern: '^[a-zA-Z0-9_-]{1,128}$' }
@@ -76,15 +76,18 @@ const structured = (value: Record<string, unknown>) => ({
 })
 
 export function addTools(server: Server, cell: CellDatabase, submitter: { tokenId: string; name: string }, scope?: PluginScope) {
-  const allowed = (name: string) => scope ? name === 'estimate_propose' || name === 'record_import_failure'
+  const allowed = (name: string) => scope ? scope.registration.descriptor?.permissions.tools.includes(name) === true
     : name !== 'record_import_failure'
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
-    tools: [...tools.values()].map(({ tool }) => tool).filter(tool => allowed(tool.name)),
+    tools: scope && !await pluginScopeCurrent(cell, scope)
+      ? [] : [...tools.values()].map(({ tool }) => tool).filter(tool => allowed(tool.name)),
   }))
   server.setRequestHandler(CallToolRequestSchema, async request => {
     const name = request.params.name
     const entry = tools.get(name)
-    if (!entry || !allowed(name)) throw new McpError(ErrorCode.InvalidParams, 'Tool unavailable for this credential')
+    if (!entry || !allowed(name) || scope && !await pluginScopeCurrent(cell, scope)) {
+      throw new McpError(ErrorCode.InvalidParams, 'Tool unavailable for this credential')
+    }
     const { type, action } = entry
     const args = request.params.arguments ?? {}
     const manifest = scope?.registration.manifest

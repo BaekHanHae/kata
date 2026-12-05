@@ -187,3 +187,5 @@ export const validateCodecLossReport = (value: unknown) => check(codecLossReport
 export function isLossless(report: z.infer<typeof codecLossReportSchema>) {
   return report.coverage.checked.length > 0 && report.coverage.unassessed.length === 0 && report.entries.length === 0
 }
+
+export type CodecDescriptor = z.infer<typeof codecDescriptorSchema>
