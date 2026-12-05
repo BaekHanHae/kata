@@ -548,3 +548,108 @@ test('Registered plugin scopes proposal and failure, keeps linked history and st
     assert.equal((await findDocument(cell, proposalId))?.id, proposalId)
   } finally { await client.close(); await server.close() }
 })
+
+test('P1-3 audits XLSX normal, empty cell, and retry against the registered v1 MCP path', async t => {
+  const { Client } = await import('@modelcontextprotocol/sdk/client/index.js')
+  const { Server } = await import('@modelcontextprotocol/sdk/server/index.js')
+  const { InMemoryTransport } = await import('@modelcontextprotocol/sdk/inMemory.js')
+  const { addTools } = await import('../server/cell-mcp')
+  const { readFile } = await import('node:fs/promises')
+  const { join } = await import('node:path')
+  const { cell } = await isolatedCell()
+  const { manifest, releaseHash } = pluginCatalog[0]
+  const registration = await registerPlugin(cell, actor, manifest, releaseHash)
+  await activatePlugin(cell, actor, registration.id, [...reviewChecks])
+  const credential = await issuePluginCredential(cell, actor, registration.id)
+  const scope = await readPluginScope(cell, registration.id, credential)
+  assert.ok(scope)
+  const server = new Server({ name: 'p13-fixture', version: '1' }, { capabilities: { tools: {} } })
+  addTools(server, cell, { tokenId: scope.tokenId, name: manifest.name }, scope)
+  const client = new Client({ name: 'p13-test', version: '1' })
+  const [local, remote] = InMemoryTransport.createLinkedPair()
+  await server.connect(remote)
+  await client.connect(local)
+  t.after(() => client.close())
+
+  const itemNames = ['A', 'B', 'C', 'D', 'E'].map(suffix => '保守作業' + suffix)
+  const expectedFields = {
+    건명: '감사 견적', 담당: '테스트', 유효기한: '2026-12-31', 상태: '승인',
+    거래처: '株式会社サンプル', 소비세: 6000, 항목: itemNames.map(품목 => ({ 품목, 수량: 1, 단가: 12000 })),
+  }
+  const observations = [
+    ['거래처', 'B2', '株式会社サンプル'], ['소계', 'E11', '60000'],
+    ['소비세', 'E12', 6000], ['합계', 'E13', '66000'],
+    ...itemNames.flatMap((name, i) => [
+      [`항목.${i}.품목`, 'B' + (6 + i), name], [`항목.${i}.수량`, 'C' + (6 + i), 1], [`항목.${i}.단가`, 'D' + (6 + i), 12000],
+    ]),
+  ] as [string, string, string | number][]
+  const fileHash = 'ff915f2227182aada1d43cd370306d7f8519c4870e5bfb10913f1b6e7f28a946'
+  const blankHash = '65c3ab4acc6c11c4fb578efe2e78ad2d81a0153722961076799a60ef6f669c50'
+  const reason = '数量が空または無効 (見積書!C6)'
+  const first = '13000000-0000-4000-8000-000000000001'
+  const normal = '13000000-0000-4000-8000-000000000002'
+  const retry = '13000000-0000-4000-8000-000000000003'
+  const file = 'estimate.xlsx'
+  const source = { converter: manifest.id, version: manifest.version, file }
+  const locations = Object.fromEntries(observations.map(([field, cells]) => [field, { sheet: '見積書', cells }]))
+  const evidence = Object.fromEntries(observations.map(([field, cells, value]) => [
+    field, [claim(field, value, { original: file, version: fileHash, position: '見積書!' + cells,
+      observation: { id: 'xlsx:' + fileHash, controller: 'file:' + file, path: manifest.id + '/' + manifest.version } })],
+  ]))
+  const proposal = (id: string, firstFailure?: string) => ({ tool: 'estimate_propose', arguments: {
+    input: 'plugin', fields: expectedFields, candidate: { evidence, conversion: {
+      ...source, attempt: id, hash: fileHash, locations, ...(firstFailure ? { firstFailure } : {}),
+    } },
+  } })
+  type ToolCall = { tool: string; arguments: Record<string, unknown> }
+  async function call(name: string, fallback: ToolCall) {
+    const folder = process.env.KATA_P13_XLSX_RESULTS
+    const input: ToolCall = folder ? JSON.parse(await readFile(join(folder, name + '.json'), 'utf8')) : fallback
+    assert.equal(input.tool, fallback.tool)
+    return client.callTool({ name: input.tool, arguments: input.arguments })
+  }
+  assert.deepEqual((await call('failed', { tool: 'record_import_failure', arguments: {
+    ...source, id: first, hash: blankHash, reason, stage: 'extract',
+  } })).structuredContent, { id: first })
+  assert.equal((await listDrafts(cell)).length, 0)
+  const [failed] = await listImportFailures(cell)
+  assert.equal(failed.hash, blankHash)
+  assert.equal(failed.stage, 'extract')
+  assert.equal(failed.reason, reason)
+
+  assert.equal((await call('normal', proposal(normal))).structuredContent?.draftId, normal)
+  assert.equal((await call('retry', proposal(retry, first))).structuredContent?.draftId, retry)
+  const drafts = await listDrafts(cell)
+  assert.equal(drafts.length, 2)
+  for (const draft of drafts) {
+    assert.deepEqual(draft.fields, expectedFields)
+    assert.equal(draft.candidate.conversion?.hash, fileHash)
+    assert.equal(draft.candidate.conversion?.file, failed.file)
+    assert.notEqual(draft.candidate.conversion?.hash, releaseHash)
+    assert.deepEqual(draft.candidate.conversion?.locations, locations)
+    assert.equal(draft.candidate.conversion?.firstFailure, draft.id === retry ? first : undefined)
+    assert.equal(Object.keys(draft.candidate.evidence).length, 19)
+    const values = tradeValues('견적서', draft.fields)
+    assert.equal(new Set(Object.values(draft.candidate.evidence).map(([entry]) => entry.source.observation?.id)).size, 1)
+    for (const [key, cells, value] of observations) {
+      assert.equal(values[key], value, key)
+      const [observation] = draft.candidate.evidence[key]
+      assert.equal(observation.value, value, key)
+      assert.equal(observation.source.position, '見積書!' + cells, key)
+      assert.equal(observation.source.version, fileHash, key)
+    }
+  }
+  const pending = drafts.find(draft => draft.id === normal)!
+  const selected = observations.map(([key]) => key)
+  assert.equal((await confirmDraft(cell, normal, actor, pending.version, selected, [])).outcome, 'invalid')
+  assert.equal(await findDocument(cell, normal), undefined)
+  assert.equal((await confirmDraft(cell, normal, actor, pending.version, selected, [], {
+    소계: [claim('independent-subtotal', '60000')], 합계: [claim('independent-total', '66000')],
+  })).outcome, 'confirmed')
+  const bill = { ...invoice(normal), 항목: expectedFields.항목, 소비세: expectedFields.소비세, 거래처: expectedFields.거래처 }
+  const billDoc = await reviewed('청구서', bill)
+  assert.equal((await pushDocuments(cell, [billDoc]))[0].status, 'inserted')
+  const reopened = (await readTypedDocuments(cell, '청구서', billDoc.id)).document
+  assert.equal(reopened?.fields.근거견적, 'doc:' + normal)
+  assert.equal(reopened?.review?.fields.합계.value, '66000')
+})
