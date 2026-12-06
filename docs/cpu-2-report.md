@@ -156,3 +156,5 @@ auth_stage=$(mktemp -d)
 npx wrangler@4.171.0 pages functions build functions --outdir "$auth_stage/generated"
 node scripts/package-pages-auth.mjs "$auth_stage/generated/index.js" dist
 ```
+
+이 배포물을 커밋 `a18e42c`로 운영 `main`에 배포했다. Wrangler 배포 목록의 최신 운영 ID는 `87ac8488-d7d8-49d2-950e-5cf73d423616`이며, 업로드된 Worker와 기존 `_routes.json`으로 배포가 완료됐다. 배포 전후 운영 시크릿 이름 4종이 일치했다. 2026-12-06 09:39:47 UTC부터 이 배포에 한정해 수동 tail을 시작했다. 운영 점검 요청은 보내지 않았다. 관측 중이라 목표 달성 여부는 미판정이다.
