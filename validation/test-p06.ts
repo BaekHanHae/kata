@@ -453,15 +453,18 @@ test('optimized HTTP session reads verify signatures, expiry and immediate revoc
   const now = Date.now()
   sqlite.prepare('INSERT INTO user (id,name,email,created_at,updated_at) VALUES (?,?,?,?,?)')
     .run('fixture', 'Fixture', 'fixture@invalid.example', now, now)
-  const insert = (token: string, expiry: number) => sqlite
+  sqlite.prepare('INSERT INTO user (id,name,email,created_at,updated_at) VALUES (?,?,?,?,?)')
+    .run('second-fixture', 'Second Fixture', 'second-fixture@invalid.example', now, now)
+  const insert = (token: string, expiry: number, user = 'fixture') => sqlite
     .prepare('INSERT INTO session (id,expires_at,token,created_at,updated_at,user_id) VALUES (?,?,?,?,?,?)')
-    .run(token, expiry, token, now, now, 'fixture')
+    .run(token, expiry, token, now, now, user)
   const token = 'valid-session'
   insert(token, now + 60_000)
+  insert('second-session', now + 60_000, 'second-fixture')
   insert('expired-session', now - 60_000)
   const cookie = (value: string, signingSecret = secret) => '__Secure-better-auth.session_token='
     + encodeURIComponent(value + '.' + createHmac('sha256', signingSecret).update(value).digest('base64'))
-  const call = (path: string, value: string, method = 'GET') => onRequest({ env,
+  const call = (path: string, value: string, method = 'GET', requestEnv = env) => onRequest({ env: requestEnv,
     request: new Request(origin + '/api/auth/' + path, { method,
       headers: { Cookie: value, Origin: origin, 'cf-connecting-ip': '192.0.2.1' } }) })
   try {
@@ -473,6 +476,13 @@ test('optimized HTTP session reads verify signatures, expiry and immediate revoc
     assert.doesNotMatch(cookies, /session_data/)
     assert.ok(sqlite.prepare('SELECT expires_at FROM session WHERE token=?').get(token)!.expires_at as number > now + 60_000)
     assert.equal((await accepted.json() as { user: { id: string } }).user.id, 'fixture')
+    const users = await Promise.all([cookie(token), cookie('second-session'), '', cookie('second-session')].map(async value =>
+      (await (await call('get-session?disableRefresh=true', value)).json() as { user: { id: string } } | null)?.user.id))
+    assert.deepEqual(users, ['fixture', 'second-fixture', undefined, 'second-fixture'])
+    const otherEnv = { ...env, BETTER_AUTH_SECRET: crypto.randomUUID() + crypto.randomUUID() }
+    assert.equal(await (await call('get-session', cookie(token), 'GET', otherEnv)).json(), null)
+    const otherSession = await call('get-session', cookie(token, otherEnv.BETTER_AUTH_SECRET), 'GET', otherEnv)
+    assert.equal((await otherSession.json() as { user: { id: string } }).user.id, 'fixture')
     assert.equal(await (await call('get-session', cookie(token, 'invalid-signature'))).json(), null)
     assert.equal(await (await call('get-session', cookie('expired-session'))).json(), null)
     sqlite.prepare('DELETE FROM session WHERE token=?').run(token)
