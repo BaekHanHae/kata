@@ -76,7 +76,7 @@ export function supportsRelease(manifest: Manifest) {
     && manifest.targetTypes.length === 1 && type?.typeName === estimateSchema.type_name && type?.typeVersion === estimateSchema.type_version
 }
 
-const xlsxRelease = {
+export const xlsxRelease = {
   id: 'kata-plugin-xlsx',
   version: '0.3.2',
   hash: 'b0e6d6e7cfc9d8f1e936a336f7864796cd80918f74ec302adea7ccd12fc00f74',

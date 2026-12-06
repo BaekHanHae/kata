@@ -1,9 +1,10 @@
 import {
-  pluginCatalog, reviewChecks, supportsRelease, validateManifest, type Manifest, type PluginAttempt, type PluginRegistration,
+  importContract, pluginCatalog, reviewChecks, supportsRelease, validateManifest, xlsxRelease, type Manifest, type PluginAttempt, type PluginRegistration,
 } from '../src/core/plugin-store'
 import { validateCodecDescriptor } from '../src/core/codec-contract'
 import { findBuiltinType } from '../src/core/builtin-types'
 import { canonicalFields } from '../src/core/sync-documents'
+import { validBook, validConversion } from '../src/core/trade-review'
 import { estimateSchema } from '../src/core/validator'
 import { findCell, openCell, type CellDatabase, type CellEnv } from './cell-storage'
 
@@ -196,4 +197,59 @@ export async function listPluginAttempts(cell: CellDatabase, id: string, after =
       status: failure ? 'failed' : row.document_at ? 'confirmed' : row.draft_at ? 'pending' : 'discarded' }
   })
   return { attempts: result, next: rows.length > pageSize ? result.at(-1)?.id : undefined }
+}
+
+// Server-side review data derived from accepted attempts. The MCP contract and
+// stored attempt stay unchanged, including when the registration is retired.
+export async function readPluginAttemptReview(cell: CellDatabase, registrationId: string, attemptId: string) {
+  if (!uuidPattern.test(registrationId) || !uuidPattern.test(attemptId)) return
+  const current = await findRegistration(cell, registrationId)
+  const { manifest, descriptor, releaseHash } = current
+  const [target] = manifest.targetTypes
+  // catalogRelease pins the entire manifest and descriptor. This adapter adds
+  // an explicit boundary so a future catalog entry cannot select it by name.
+  if (!current.compatible || !descriptor || descriptor.descriptorVersion !== 1
+    || manifest.id !== xlsxRelease.id || manifest.version !== xlsxRelease.version || releaseHash !== xlsxRelease.hash
+    || descriptor.transportContract?.id !== importContract.id || descriptor.transportContract.version !== importContract.version
+    || descriptor.inputSchema.operation !== 'create' || descriptor.outputSchema.success !== 'proposal'
+    || !await hasTargetType(cell, current)) return
+
+  const [row] = await cell.rows(`SELECT payload, failed, first_failure
+    FROM ${cell.table('import_attempts')} WHERE id=?`, [attemptId])
+  if (typeof row?.payload !== 'string') return
+  const payload = JSON.parse(row.payload)
+  const failed = Number(row.failed) === 1
+  const tool = failed ? 'record_import_failure' : 'estimate_propose'
+  if (!descriptor.permissions.tools.includes(tool)) return
+  const candidate = !failed && payload.type === target.typeName && typeof payload.encoded === 'string'
+    ? JSON.parse(payload.encoded)?.candidate : undefined
+  const conversion = failed ? payload : candidate?.conversion
+  if (conversion?.converter !== manifest.id || conversion.version !== manifest.version
+    || (failed ? conversion.id : conversion.attempt) !== attemptId) return
+
+  const evidence = candidate?.evidence
+  const observations = []
+  if (!failed) {
+    if (!validConversion(conversion, {}) || !validBook(evidence)) return
+    for (const [field, place] of Object.entries(conversion.locations)) {
+      const position = place.sheet + '!' + place.cells
+      for (const { value, source } of evidence[field] ?? []) {
+        if (source.kind === 'file' && source.original === conversion.file
+          && source.version === conversion.hash && source.position === position) {
+          observations.push({ field, position, value })
+        }
+      }
+    }
+  } else if (typeof conversion.stage !== 'string' || typeof conversion.reason !== 'string'
+    || typeof conversion.file !== 'string' || typeof conversion.hash !== 'string'
+    || !/^[a-f0-9]{64}$/i.test(conversion.hash)) return
+
+  return {
+    registrationId, codecId: manifest.id, version: manifest.version, releaseHash,
+    descriptorVersion: descriptor.descriptorVersion, transportContract: descriptor.transportContract,
+    target, attemptId, file: conversion.file, fileHash: conversion.hash,
+    firstFailure: typeof row.first_failure === 'string' && row.first_failure || undefined,
+    observations, failure: failed ? { stage: conversion.stage, reason: conversion.reason } : undefined,
+    coverage: 'unassessed' as const,
+  }
 }
