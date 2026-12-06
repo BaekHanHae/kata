@@ -141,3 +141,18 @@ Workerd 활성 샘플 기준이다. 인증 GET 756건에서 모두 HTTP 200, `no
 Workerd 활성 샘플의 첫 요청 p50은 비로그인 4.903ms, 로그인 2.485ms 낮았고 반복 요청 차이는 각각 0.266ms, 0.397ms였다. 로컬에서도 첫 요청 p50은 두 조건 모두 10ms 이상이었다. 생성 번들에서 실행한 실험이므로 운영 효과와 배포 경로 호환성은 미측정이다. [Cloudflare Pages 고급 모드의 라우팅 계약](https://developers.cloudflare.com/pages/functions/advanced-mode/)
 
 표준 파일 라우팅에서 같은 핸들러를 `get-session.ts`의 `onRequestGet`으로 추가하는 별도 비교도 같은 규모로 실행했다. 생성 목록에서 명시 경로가 첫 순서에 놓였다. 비로그인 첫 요청 p50은 그 비교의 기본 20.024ms에서 19.932ms로, 로그인은 25.040ms에서 28.604ms로 바뀌었다. 반복 요청 p50은 각각 4.649 → 4.662ms, 6.235 → 6.294ms였다. 표준 라우팅의 명시 경로만으로는 직접 전달의 절감 폭을 재현하지 못했다. 두 시제품은 로컬에서만 실행했다.
+
+### 직접 전달 배포물 검증
+
+Wrangler 4.171.0의 기존 생성 Worker에 정확한 세션 GET 분기만 추가하는 패키징 경로를 구현했다. 이 분기는 기존 CPU-1 미들웨어와 Better Auth 핸들러를 호출한다. 생성 라우터의 나머지 코드는 그대로 포함한다. 생성 라우트, 허용 목록, 인증 관련 미들웨어 구조가 예상과 다르면 패키징이 중단된다. [패키징 스크립트](../scripts/package-pages-auth.mjs)
+
+격리 체크아웃에서 잠금 파일로 설치하고 `npm test` **77/77**과 `npm run build`를 통과했다. 실제 생성 Worker와 패키징한 Worker를 로컬 Pages와 격리 D1에서 비교했다. 세션 GET·갱신 생략·서명 실패·로그아웃 후 폐기, 기존 API GET과 정적 파일 등 **21/21**에서 상태·응답 본문·선택한 응답 헤더가 일치했다. 합성 세션의 시각값은 비교에서 정규화했다. 로그인 응답의 `HttpOnly`·`Secure`·`SameSite=Lax`도 확인했다.
+
+클린 웹 빌드의 `dist`에 Wrangler 생성 번들을 바탕으로 `_worker.js`를 만든다. `public/_routes.json`에서 빌드에 포함된 기존 호출 범위를 사용한다.
+
+```sh
+npm run build
+auth_stage=$(mktemp -d)
+npx wrangler@4.171.0 pages functions build functions --outdir "$auth_stage/generated"
+node scripts/package-pages-auth.mjs "$auth_stage/generated/index.js" dist
+```

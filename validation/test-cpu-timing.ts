@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict'
-import { readFileSync, readdirSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test } from 'node:test'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { onRequest } from '../functions/api/_middleware'
 import { timingRoute } from '../server/request-timing'
 
@@ -40,4 +44,52 @@ test('API middleware keeps the pre-existing Pages invocation routes', () => {
   assert.deepEqual(exclude, [])
   for (const path of paths) assert.equal(timingRoute(path), path)
   assert.equal(timingRoute('/api/cell/secret-document-id'), 'other')
+})
+
+test('packaged Pages Worker only changes dispatch for the exact session GET', async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'kata-auth-packaging-'))
+  t.after(() => rmSync(directory, { recursive: true, force: true }))
+  const source = join(directory, 'generated.js')
+  const output = join(directory, '_worker.js')
+  const fixture = `
+    const auth = ({ env, request }) => Response.json({ route: request.url, label: env.label }, { status: 201 });
+    const middleware = async ({ next }) => {
+      const response = await next();
+      response.headers.set('X-Measured', 'once');
+      return response;
+    };
+    let routes;
+    routes = [
+      { routePath: '/api/auth/:path*', mountPath: '/api/auth', method: '', middlewares: [], modules: [auth] },
+      { routePath: '/api', mountPath: '/api', method: '', middlewares: [middleware], modules: [] },
+    ];
+    const worker = {
+      async fetch(request, env, context) { return new Response('fallback:' + context.label, { status: 202 }); }
+    };
+    export { worker as default };
+  `
+  writeFileSync(join(directory, '_routes.json'), JSON.stringify({ version: 1, include: ['/api/auth/*'], exclude: [] }))
+  const script = fileURLToPath(new URL('../scripts/package-pages-auth.mjs', import.meta.url))
+  const packageWorker = () => spawnSync(process.execPath, [script, source, directory], { encoding: 'utf8' })
+
+  writeFileSync(source, fixture.replace('middlewares: [], modules: [auth]', 'middlewares: [middleware], modules: [auth]'))
+  assert.notEqual(packageWorker().status, 0)
+  assert.throws(() => readFileSync(output), { code: 'ENOENT' })
+
+  writeFileSync(source, fixture)
+  const packaged = packageWorker()
+  assert.equal(packaged.status, 0, packaged.stderr)
+  const worker = (await import(pathToFileURL(output).href)).default
+  const session = 'https://fixture.invalid/api/auth/get-session'
+  const direct = await worker.fetch(new Request(session + '?disableRefresh=true'), { label: 'env' }, { label: 'context' })
+  assert.equal(direct.status, 201)
+  assert.equal(direct.headers.get('x-measured'), 'once')
+  assert.deepEqual(await direct.json(), { route: session + '?disableRefresh=true', label: 'env' })
+
+  for (const request of [new Request(session, { method: 'POST' }), new Request(session + '/'),
+    new Request('https://fixture.invalid/api/auth/ok'), new Request('https://fixture.invalid/api/cell/status')]) {
+    const response = await worker.fetch(request, { label: 'env' }, { label: 'context' })
+    assert.equal(response.status, 202)
+    assert.equal(await response.text(), 'fallback:context')
+  }
 })
