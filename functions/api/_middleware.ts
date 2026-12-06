@@ -1,5 +1,7 @@
-import { measureRequest } from '../../server/request-timing'
+import { measureRequest, type AuthTiming } from '../../server/request-timing'
 
-export function onRequest({ request, next }: { request: Request; next: () => Promise<Response> }) {
-  return measureRequest(request, () => next())
+export function onRequest({ request, next, authTiming }: {
+  request: Request; next: () => Promise<Response>; authTiming?: AuthTiming
+}) {
+  return measureRequest(request, () => next(), authTiming)
 }

@@ -11,6 +11,7 @@ import 'fake-indexeddb/auto'
 import { d1ExchangeStore } from '../server/cell-exchange'
 import { openCell, type CellEnv } from '../server/cell-storage'
 import { transferKeyRegistry } from '../server/transfer-key-registry'
+import type { AuthTiming } from '../server/request-timing'
 import { documentExchange, type ExchangeAuthority, type ExchangeStore } from '../src/core/document-exchange'
 import { confirmRevisions, deviceTransferKey, guestExchangeStore, listVisibleDocuments, pendingRevisions, saveDocument, saveRevision } from '../src/core/store'
 import { protectTransfer, readTransfer } from '../src/core/transfer-envelope'
@@ -464,11 +465,13 @@ test('optimized HTTP session reads verify signatures, expiry and immediate revoc
   insert('expired-session', now - 60_000)
   const cookie = (value: string, signingSecret = secret) => '__Secure-better-auth.session_token='
     + encodeURIComponent(value + '.' + createHmac('sha256', signingSecret).update(value).digest('base64'))
-  const call = (path: string, value: string, method = 'GET', requestEnv = env) => onRequest({ env: requestEnv,
+  const call = (path: string, value: string, method = 'GET', requestEnv = env, authTiming?: AuthTiming) => onRequest({ env: requestEnv, authTiming,
     request: new Request(origin + '/api/auth/' + path, { method,
       headers: { Cookie: value, Origin: origin, 'cf-connecting-ip': '192.0.2.1' } }) })
   try {
-    const accepted = await call('get-session', cookie(token))
+    const firstTiming: AuthTiming = {}
+    const accepted = await call('get-session', cookie(token), 'GET', env, firstTiming)
+    assert.equal(firstTiming.initialization, 'fresh')
     assert.equal(accepted.status, 200)
     assert.equal(accepted.headers.get('Cache-Control'), 'no-store')
     const cookies = accepted.headers.getSetCookie().join('\n')
@@ -476,6 +479,10 @@ test('optimized HTTP session reads verify signatures, expiry and immediate revoc
     assert.doesNotMatch(cookies, /session_data/)
     assert.ok(sqlite.prepare('SELECT expires_at FROM session WHERE token=?').get(token)!.expires_at as number > now + 60_000)
     assert.equal((await accepted.json() as { user: { id: string } }).user.id, 'fixture')
+    const repeatTiming: AuthTiming = {}
+    const repeated = await call('get-session?disableRefresh=true', cookie(token), 'GET', env, repeatTiming)
+    assert.equal(repeatTiming.initialization, 'reused')
+    assert.equal((await repeated.json() as { user: { id: string } }).user.id, 'fixture')
     const users = await Promise.all([cookie(token), cookie('second-session'), '', cookie('second-session')].map(async value =>
       (await (await call('get-session?disableRefresh=true', value)).json() as { user: { id: string } } | null)?.user.id))
     assert.deepEqual(users, ['fixture', 'second-fixture', undefined, 'second-fixture'])

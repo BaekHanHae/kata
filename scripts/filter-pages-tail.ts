@@ -20,6 +20,7 @@ function emit(raw: string) {
     const request = trace.event.request
     const status = number(trace.event.response?.status ?? app[0]?.status)
     const safeRoute = app[0] ? route(app[0].route) : route(request.url)
+    const initialization = app[0]?.authInitialization
     console.log(JSON.stringify({
       route: safeRoute, method: methods.has(request.method) ? request.method : 'OTHER',
       status: status !== null && Number.isInteger(status) && status >= 100 && status < 600 ? status : null,
@@ -27,6 +28,8 @@ function emit(raw: string) {
       appLogs: app.length, elapsedMs: number(app[0]?.durationMs),
       cpuMs: number(trace.cpuTimeMs ?? trace.cpuTime),
       wallMs: number(trace.wallTimeMs ?? trace.wallTime),
+      authInitialization: safeRoute === '/api/auth/*' && request.method === 'GET' &&
+        (initialization === 'fresh' || initialization === 'reused') ? initialization : null,
     }))
   } catch { /* Never print raw events or parsing errors. */ }
 }

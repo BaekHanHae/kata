@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { onRequest } from '../functions/api/_middleware'
-import { timingRoute } from '../server/request-timing'
+import { timingRoute, type AuthTiming } from '../server/request-timing'
 
 test('API timing middleware logs one sanitized event and preserves response or exception', async t => {
   const spy = t.mock.method(console, 'log', () => {})
@@ -34,6 +34,33 @@ test('API timing middleware logs one sanitized event and preserves response or e
   }
 })
 
+test('session initialization timing emits only fixed labels for the exact GET route', async t => {
+  const spy = t.mock.method(console, 'log', () => {})
+  const origin = 'https://fixture.invalid'
+  const session = '/api/auth/get-session'
+  const cases = [
+    { path: session + '?private=value', method: 'GET', value: 'fresh', expected: 'fresh' },
+    { path: session, method: 'GET', value: 'reused', expected: 'reused' },
+    { path: session, method: 'GET', value: 'private', expected: undefined },
+    { path: session, method: 'POST', value: 'reused', expected: undefined },
+    { path: '/api/cell/status', method: 'GET', value: 'reused', expected: undefined },
+  ]
+  const response = Response.json(null)
+  for (const { path, method, value } of cases) {
+    assert.strictEqual(await onRequest({
+      request: new Request(origin + path, { method }),
+      next: async () => response,
+      authTiming: { initialization: value as AuthTiming['initialization'] },
+    }), response)
+  }
+  assert.equal(spy.mock.calls.length, cases.length)
+  for (const [index, call] of spy.mock.calls.entries()) {
+    const log = call.arguments[0] as string
+    assert.equal(JSON.parse(log).authInitialization, cases[index].expected)
+    assert.doesNotMatch(log, /private|fixture\.invalid/)
+  }
+})
+
 test('API middleware keeps the pre-existing Pages invocation routes', () => {
   const root = new URL('../functions/api/', import.meta.url)
   const paths = readdirSync(root, { recursive: true, encoding: 'utf8' })
@@ -52,10 +79,13 @@ test('packaged Pages Worker only changes dispatch for the exact session GET', as
   const source = join(directory, 'generated.js')
   const output = join(directory, '_worker.js')
   const fixture = `
-    const auth = ({ env, request }) => Response.json({ route: request.url, label: env.label }, { status: 201 });
-    const middleware = async ({ next }) => {
+    const auth = ({ env, request, authTiming }) => {
+      authTiming.initialization = 'fresh';
+      return Response.json({ route: request.url, label: env.label }, { status: 201 });
+    };
+    const middleware = async ({ next, authTiming }) => {
       const response = await next();
-      response.headers.set('X-Measured', 'once');
+      response.headers.set('X-Measured', authTiming.initialization);
       return response;
     };
     let routes;
@@ -83,7 +113,7 @@ test('packaged Pages Worker only changes dispatch for the exact session GET', as
   const session = 'https://fixture.invalid/api/auth/get-session'
   const direct = await worker.fetch(new Request(session + '?disableRefresh=true'), { label: 'env' }, { label: 'context' })
   assert.equal(direct.status, 201)
-  assert.equal(direct.headers.get('x-measured'), 'once')
+  assert.equal(direct.headers.get('x-measured'), 'fresh')
   assert.deepEqual(await direct.json(), { route: session + '?disableRefresh=true', label: 'env' })
 
   for (const request of [new Request(session, { method: 'POST' }), new Request(session + '/'),

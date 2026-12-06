@@ -79,9 +79,11 @@ assert(ts.isIdentifier(request) && ts.isIdentifier(env), 'Unexpected Pages dispa
 const offset = fetch.body.getStart(file) + 1
 const direct = `
     if (${request.text}.method === 'GET' && new URL(${request.text}.url).pathname === '/api/auth/get-session') {
+      const authTiming = {};
       return ${middleware}({
         request: ${request.text},
-        next: () => ${auth}({ request: ${request.text}, env: ${env.text} }),
+        authTiming,
+        next: () => ${auth}({ request: ${request.text}, env: ${env.text}, authTiming }),
       });
     }`
 writeFileSync(join(output, '_worker.js'), source.slice(0, offset) + direct + source.slice(offset), { flag: 'wx' })
