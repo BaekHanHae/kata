@@ -213,8 +213,17 @@ function sameDocument(proposed: CloudDocument, stored: CloudDocument) {
     && canonicalFields(proposed.review) === canonicalFields(stored.review)
 }
 
+export function revisionHeadGuard(cell: CellDatabase, rootId: string) {
+  const docs = cell.table('documents')
+  return { sql: `COALESCE((SELECT id FROM ${docs} WHERE type=?
+    AND json_extract(fields, '$.원본')=?
+    ORDER BY json_extract(fields, '$.차수') DESC, updated_at DESC, id DESC LIMIT 1), ?)`,
+    params: [revisionType, 'doc:' + rootId, rootId] }
+}
+
 export async function insertDocument(cell: CellDatabase, document: CloudDocument, draftFields?: string, restoring = false,
-  exchange?: { version: string; next: string; state: string }): Promise<PushResult> {
+  exchange?: { version: string; next: string; state: string },
+  revisionBase?: { rootId: string; id: string }): Promise<PushResult> {
   const { id, type, fields, created_at, updated_at } = document
   const documents = cell.table('documents')
   const [existing] = await cell.rows(`SELECT ${columns} FROM ${documents} WHERE id = ?`, [id])
@@ -279,11 +288,13 @@ export async function insertDocument(cell: CellDatabase, document: CloudDocument
   const drafts = cell.table('drafts')
   const values = [id, type, String(version), encoded, created_at, updated_at]
   const exchangeTable = cell.table('document_exchange')
+  const head = revisionBase && revisionHeadGuard(cell, revisionBase.rootId)
   const guarded = money ? ` AND ${money.guard}` : ''
   const valueSql = exchange
     ? `SELECT ?, ?, ?, ?, ?, ? FROM ${exchangeTable} WHERE id = 1 AND version = ?${guarded}`
     : fromDraft ? `SELECT ?, ?, ?, ?, ?, ? FROM ${drafts} WHERE id = ? AND fields = ?${guarded}`
-      : money ? `SELECT ?, ?, ?, ?, ?, ? WHERE ${money.guard}` : 'VALUES (?, ?, ?, ?, ?, ?)'
+      : head ? `SELECT ?, ?, ?, ?, ?, ? WHERE ${head.sql}=?${guarded}`
+        : money ? `SELECT ?, ?, ?, ?, ?, ? WHERE ${money.guard}` : 'VALUES (?, ?, ?, ?, ?, ?)'
   const results = await cell.batch([
     ...(exchange ? [{
       sql: `UPDATE ${exchangeTable} SET version = ?, state = ? WHERE id = 1 AND version = ?${guarded}`,
@@ -291,7 +302,8 @@ export async function insertDocument(cell: CellDatabase, document: CloudDocument
     }] : []),
     {
       sql: `INSERT INTO ${documents} (id, type, type_version, fields, created_at, updated_at) ${valueSql} ${exchange ? '' : 'ON CONFLICT(id) DO NOTHING'}`,
-      params: [...(exchange ? [...values, exchange.next] : fromDraft ? [...values, id, draftFields!] : values), ...money?.params ?? []],
+      params: [...(exchange ? [...values, exchange.next] : fromDraft ? [...values, id, draftFields!]
+        : head ? [...values, ...head.params, revisionBase!.id] : values), ...money?.params ?? []],
     },
     { sql: `SELECT ${columns} FROM ${documents} WHERE id = ?`, params: [id] },
     indexDocuments(cell, id),
@@ -313,6 +325,7 @@ export async function insertDocument(cell: CellDatabase, document: CloudDocument
   if (insert.meta?.changes) return { id, status: 'inserted' }
   const row = selected.results?.[0]
   if (fromDraft && !row) return { id, status: 'rejected', reason: 'Draft is no longer pending' }
+  if (!row && head) return { id, status: 'conflict', reason: 'stale-base-revision' }
   if (!row && money) return { id, status: 'conflict', reason: 'invoice-concurrent-write' }
   if (!row) throw new Error('Cell did not return the saved document')
   return compare(row)

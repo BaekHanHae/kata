@@ -1,8 +1,11 @@
+import { isLossless } from '../core/codec-contract'
+import type { CodecDraftReview } from '../core/codec-review'
 import { tradeValues } from '../core/trade-review'
 import { TradeReviewForm } from './trade-review'
 import type { EvidenceBook } from '../core/trade-review'
 import type { ImportFailure } from '../../server/cell-drafts'
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { confirmGuestCodecDraft, listGuestCodecDrafts, submitGuestCodecDraft } from '../core/store'
 import { manageCell } from '../core/cell-management'
 import type { CellDraft } from '../../server/cell-drafts'
 import { Button } from './ui/button'
@@ -105,41 +108,80 @@ export function CellTokens({ accountId, locale }: { accountId: string; locale: L
   </section>
 }
 
+export function CodecLossDetails({ codec, locale }: { codec: CodecDraftReview; locale: Locale }) {
+  const t = {
+    ko: { title: '변환 손실 보고서', reviewed: '조사 영역', unknown: '미조사 영역', empty: '기록 없음',
+      lossless: '조사 범위에서 무손실', entries: '손실 항목', severity: '판정', position: '원본 위치',
+      field: '대상 칸', effect: '영향', action: '조치', info: '참고', review: '추가 대조', block: '확정 차단' },
+    en: { title: 'Conversion loss report', reviewed: 'Assessed', unknown: 'Unassessed', empty: 'None recorded',
+      lossless: 'Lossless within the assessed scope', entries: 'Loss entries', severity: 'Severity', position: 'Source location',
+      field: 'Target field', effect: 'Effect', action: 'Action', info: 'Information', review: 'Review required', block: 'Confirmation blocked' },
+    ja: { title: '変換損失レポート', reviewed: '調査済み', unknown: '未調査', empty: '記録なし',
+      lossless: '調査範囲内で損失なし', entries: '損失項目', severity: '判定', position: '原本の位置',
+      field: '対象項目', effect: '影響', action: '対応', info: '参考', review: '追加照合', block: '確定不可' },
+  }[locale]
+  const caption = useId()
+  const { report } = codec
+  return <section>
+    <h4>{t.title}</h4>
+    <dl>
+      <dt>{t.reviewed}</dt><dd>{report.coverage.checked.join(', ') || t.empty}</dd>
+      <dt>{t.unknown}</dt><dd>{report.coverage.unassessed.join(', ') || t.empty}</dd>
+    </dl>
+    {isLossless(report) && <p>{t.lossless}</p>}
+    {report.entries.length > 0 && <div className="draft-comparison-scroll" role="region" aria-labelledby={caption} tabIndex={0}>
+      <table className="draft-source-values">
+        <caption id={caption}>{t.entries}</caption>
+        <thead><tr>{[t.severity, t.position, t.field, t.effect, t.action].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
+        <tbody>{report.entries.map((entry, index) => <tr key={index}>
+          <td>{t[entry.severity]}</td>
+          <td>{typeof entry.sourcePosition === 'string' ? entry.sourcePosition : entry.sourcePosition.reason}</td>
+          <th scope="row">{entry.targetField ?? '—'}</th><td>{entry.effect}</td><td>{entry.action}</td>
+        </tr>)}</tbody>
+      </table>
+    </div>}
+  </section>
+}
+
 export function DraftSourceComparison({ draft, locale }: { draft: CellDraft; locale: Locale }) {
   const conversion = draft.candidate.conversion
-  if (!conversion) return null
+  if (!conversion && !draft.codec) return null
   const t = {
     ko: ['원본 셀과 후보 대조', '칸', '원본 관측값', '후보값', '원본 위치'],
     en: ['Compare source cells and candidates', 'Field', 'Source value', 'Candidate', 'Source location'],
     ja: ['元のセルと候補を照合', '項目', '原本の観測値', '候補値', '原本の位置'],
   }[locale]
-  const values = tradeValues(draft.type, draft.fields)
+  const values = draft.codec ? { ...draft.fields, ...tradeValues(draft.type, draft.fields) } : tradeValues(draft.type, draft.fields)
   return <details>
     <summary>{t[0]}</summary>
-    <p>{conversion.file} · {conversion.converter} {conversion.version}</p>
+    {conversion && <p>{conversion.file} · {conversion.converter} {conversion.version}</p>}
     <table className="draft-source-values">
       <thead><tr>{t.slice(1).map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
       <tbody>{Object.entries(values).map(([field, value]) => {
-        const location = conversion.locations[field]
+        const location = conversion?.locations[field]
         const position = location && location.sheet + '!' + location.cells
-        const observed = draft.candidate.evidence[field]?.filter(item => item.source.kind === 'file'
-          && item.source.original === conversion.file && item.source.version === conversion.hash
-          && item.source.position === position).map(item => String(item.value))
+        const observations = draft.candidate.evidence[field]?.filter(item => item.source.kind === 'file'
+          && (!conversion || item.source.original === conversion.file && item.source.version === conversion.hash
+            && item.source.position === position)) ?? []
+        const observed = observations.map(item => typeof item.value === 'object' ? JSON.stringify(item.value) : String(item.value))
+        const locations = observations.map(item => item.source.position)
         return <tr key={field}><th scope="row">{field}</th><td>{[...new Set(observed)].join(' / ') || '—'}</td>
-          <td>{value == null ? '—' : String(value)}</td><td>{position ?? '—'}</td></tr>
+          <td>{value == null ? '—' : typeof value === 'object' ? JSON.stringify(value) : String(value)}</td>
+          <td>{position ?? ([...new Set(locations)].join(' / ') || '—')}</td></tr>
       })}</tbody>
     </table>
   </details>
 }
 
 export function DraftInbox({ accountId, locale, onConfirm }: {
-  accountId: string; locale: Locale; onConfirm: () => void
+  accountId?: string; locale: Locale; onConfirm: () => void
 }) {
   const t = labels[locale]
   const dialog = useRef<HTMLDialogElement>(null)
   const refreshId = useRef(0)
   const mutating = useRef(false)
   const [drafts, setDrafts] = useState<CellDraft[]>()
+  const [replaceDraft, setReplaceDraft] = useState<CellDraft>()
   const [failures, setFailures] = useState<ImportFailure[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -149,7 +191,9 @@ export function DraftInbox({ accountId, locale, onConfirm }: {
     if (mutating.current) return
     const revision = ++refreshId.current
     try {
-      const result = await manageCell<{ drafts: CellDraft[]; failures: ImportFailure[] }>(accountId, 'drafts')
+      const result = accountId
+        ? await manageCell<{ drafts: CellDraft[]; failures: ImportFailure[] }>(accountId, 'drafts')
+        : { drafts: (await listGuestCodecDrafts()).map(draft => ({ ...draft, source: 'XLSX', created_at: '' })), failures: [] }
       if (revision === refreshId.current) {
         setDrafts(result.drafts)
         setFailures(result.failures)
@@ -180,7 +224,14 @@ export function DraftInbox({ accountId, locale, onConfirm }: {
     setBusy(true)
     setError('')
     try {
-      await manageCell(accountId, 'drafts', method, { id: draft.id, ...(method === 'POST' ? { version: draft.version, evidence, selected, individual } : {}) })
+      if (accountId) {
+        await manageCell(accountId, 'drafts', method,
+          { id: draft.id, ...(method === 'POST' ? { version: draft.version, evidence, selected, individual } : {}) })
+      } else if (draft.codec && method === 'POST') {
+        await confirmGuestCodecDraft({ id: draft.id, type: draft.type, fields: draft.fields,
+          candidate: draft.candidate, codec: draft.codec, version: draft.version }, evidence ?? {}, selected ?? [], individual ?? [])
+      }
+
       setDrafts(current => current?.filter(item => item.id !== draft.id))
       if (method === 'POST') onConfirm()
     } catch (error) {
@@ -190,6 +241,26 @@ export function DraftInbox({ accountId, locale, onConfirm }: {
       setBusy(false)
       void refresh()
     }
+  }
+
+  const localImport = {
+    ko: ['v2 견적 제안 JSON 열기', '선택한 초안 교체', '교체 취소'],
+    en: ['Open v2 quotation proposal JSON', 'Replace this draft', 'Cancel replacement'],
+    ja: ['v2 見積提案 JSON を開く', 'この下書きを差し替える', '差し替えを取り消す'],
+  }[locale]
+
+  async function importGuestDraft(file: File) {
+    if (mutating.current) return
+    mutating.current = true
+    refreshId.current += 1
+    setBusy(true)
+    setError('')
+    try {
+      if (file.size > 128 * 1024) throw new Error('invalid-v2-envelope')
+      await submitGuestCodecDraft(JSON.parse(await file.text()), replaceDraft && { id: replaceDraft.id, version: replaceDraft.version })
+      setReplaceDraft(undefined)
+    } catch (error) { setError(reason(error) || t.failed) }
+    finally { mutating.current = false; setBusy(false); void refresh() }
   }
 
   return <>
@@ -203,6 +274,14 @@ export function DraftInbox({ accountId, locale, onConfirm }: {
         <Button type="button" variant="ghost" autoFocus onClick={() => dialog.current?.close()}>{t.close}</Button>
       </header>
       <Button type="button" variant="outline" disabled={busy} onClick={() => refresh(true)}>{t.refresh}</Button>
+      {!accountId && <div>
+        <label>{localImport[0]} <input type="file" accept=".json,application/json" disabled={busy} onChange={event => {
+          const file = event.currentTarget.files?.[0]
+          event.currentTarget.value = ''
+          if (file) void importGuestDraft(file)
+        }} /></label>
+        {replaceDraft && <Button type="button" variant="ghost" onClick={() => setReplaceDraft(undefined)}>{localImport[2]}</Button>}
+      </div>}
       {error && <p role="alert">{error}</p>}
       {drafts?.length === 0 && <p>{t.empty}</p>}
       <ul className="draft-list">{drafts?.map(draft => <li key={draft.id}>
@@ -213,11 +292,14 @@ export function DraftInbox({ accountId, locale, onConfirm }: {
             <dt>{name}</dt><dd>{typeof value === 'string' ? value : JSON.stringify(value)}</dd>
           </div>)}</dl>
           <DraftSourceComparison draft={draft} locale={locale} />
+          {draft.codec && <CodecLossDetails codec={draft.codec} locale={locale} />}
           <div className="cell-actions">
             <TradeReviewForm key={draft.version} type={draft.type} fields={draft.fields} candidate={draft.candidate}
-              locale={locale} busy={busy} onConfirm={(evidence, selected, individual) =>
+              locale={locale} busy={busy || !!draft.codec?.report.entries.some(entry => entry.severity === 'block')} onConfirm={(evidence, selected, individual) =>
                 void act(draft, 'POST', evidence, selected, individual)} />
-            <Button type="button" variant="outline" disabled={busy} onClick={() => act(draft, 'DELETE')}>{t.discard}</Button>
+            {accountId ? <Button type="button" variant="outline" disabled={busy} onClick={() => act(draft, 'DELETE')}>{t.discard}</Button>
+              : <Button type="button" variant="outline" disabled={busy} aria-pressed={replaceDraft?.id === draft.id}
+                  onClick={() => setReplaceDraft(draft)}>{localImport[1]}</Button>}
           </div>
         </article>
       </li>)}</ul>
@@ -226,6 +308,7 @@ export function DraftInbox({ accountId, locale, onConfirm }: {
         <ul className="plugin-history">{failures.map(failure => <li key={failure.id}>
           <strong>{failure.file}</strong>
           <p>{failure.converter} {failure.version} · {failure.stage} · {failure.reason}</p>
+          {failure.codec && <CodecLossDetails codec={failure.codec} locale={locale} />}
           <code>{failure.id}</code>{failure.firstFailure && <> · <code>{failure.firstFailure}</code></>}
         </li>)}</ul>
       </details>}

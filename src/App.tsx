@@ -507,10 +507,13 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
     <dialog id="mobile-navigation" className="mobile-nav" ref={navRef} aria-label={t.menu} onClick={(event) => { if (event.target === event.currentTarget) event.currentTarget.close() }}><div><Button variant="ghost" size="icon" aria-label={t.close} className="drawer-close" onClick={() => navRef.current?.close()}><X aria-hidden="true" /></Button><SidebarContent {...sidebarProps} t={t} onNavigate={() => navRef.current?.close()} /></div></dialog>
     <main className={browse ? 'chat-main is-type-board' : 'chat-main'}>
       <header className="app-header"><div><Button variant="ghost" size="icon" aria-label={t.menu} aria-expanded={!collapsed} className="desktop-menu" onClick={() => setCollapsed((value) => !value)}><Menu aria-hidden="true" /></Button><Button variant="ghost" size="icon" aria-label={t.menu} aria-controls="mobile-navigation" className="mobile-menu" onClick={() => navRef.current?.showModal()}><Menu aria-hidden="true" /></Button><div><p>{t.workspace}</p></div></div>
-        <Button type="button" variant="outline" aria-label={t.launcher} aria-haspopup="dialog"
-          aria-controls="document-search" aria-keyshortcuts="Meta+K Control+K" onClick={openSearch}>
-          <Search aria-hidden="true" /><span>{t.launcher}</span>
-        </Button>
+        <div>
+          {!accountId && <DraftInbox locale={locale} onConfirm={() => { void listVisibleDocuments().then(setRecent) }} />}
+          <Button type="button" variant="outline" aria-label={t.launcher} aria-haspopup="dialog"
+            aria-controls="document-search" aria-keyshortcuts="Meta+K Control+K" onClick={openSearch}>
+            <Search aria-hidden="true" /><span>{t.launcher}</span>
+          </Button>
+        </div>
       </header>
       {accountId && <CellSyncCard sync={cellSync} locale={locale} actions={cellSync.state.exists
         ? <DraftInbox accountId={accountId} locale={locale} onConfirm={cellSync.sync} /> : undefined} />}

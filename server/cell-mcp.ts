@@ -6,7 +6,7 @@ import { codecSubmissionV2, negotiateCodecSubmission, validateCodecSubmission,
 import { importContract, xlsxRelease } from '../src/core/plugin-store'
 import { draftSchemas, type FieldIssue } from '../src/core/validator'
 import { fieldIssues, isRecord, readTypedDocuments, referenceIssues } from './cell-documents'
-import { parseCandidate, proposeDraft, recordImportFailure } from './cell-drafts'
+import { parseCandidate, proposeDraft, recordImportFailure, submitCodecDraft } from './cell-drafts'
 import { findCell, openCell, initializeCell, type CellDatabase, type CellEnv } from './cell-storage'
 import { authenticatePlugin, pluginScopeCurrent, type PluginScope } from './cell-plugins'
 import { authenticateCellToken } from './cell-tokens'
@@ -146,7 +146,7 @@ export function addTools(server: Server, cell: CellDatabase, submitter: { tokenI
 const negotiationTools = [
   { name: 'negotiate_codec_submission', description: 'Resolve or recheck a codec submission version for this registration.' },
   { name: 'validate_codec_result_v2', description: 'Validate one v2 result and its Loss Report without saving or publishing.' },
-] as const
+]
 
 async function registeredCodecSubmissions(cell: CellDatabase, scope: PluginScope): Promise<CodecSubmissionPin[]> {
   const { manifest, descriptor, releaseHash } = scope.registration
@@ -162,11 +162,17 @@ async function registeredCodecSubmissions(cell: CellDatabase, scope: PluginScope
   return [{ ...common, contract: importContract }, { ...common, contract: codecSubmissionV2 }]
 }
 
-export function addCodecNegotiationTools(server: Server, grants: () => Promise<readonly CodecSubmissionPin[]>) {
+export function addCodecNegotiationTools(server: Server, grants: () => Promise<readonly CodecSubmissionPin[]>,
+  submit?: (checked: Extract<ReturnType<typeof validateCodecSubmission>, { valid: true }>,
+    replace?: { id: string; version: string }) => Promise<Record<string, unknown>>) {
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: (await grants()).length ? negotiationTools.map(tool => ({ ...tool,
       inputSchema: { type: 'object' as const }, annotations: { readOnlyHint: true, destructiveHint: false },
-    })) : [],
+    })).concat(submit ? [{ name: 'submit_codec_result_v2', description: 'Save a v2 proposal or failure for review.',
+      inputSchema: { type: 'object' as const }, annotations: { readOnlyHint: false, destructiveHint: false },
+    }, { name: 'replace_codec_draft_v2', description: 'Replace a pending v2 draft at its current review version.',
+      inputSchema: { type: 'object' as const }, annotations: { readOnlyHint: false, destructiveHint: false },
+    }] : []) : [],
   }))
   server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
     const registered = await grants()
@@ -176,6 +182,26 @@ export function addCodecNegotiationTools(server: Server, grants: () => Promise<r
     }
     if (params.name === 'validate_codec_result_v2') {
       return structured(validateCodecSubmission(params.arguments, registered))
+    }
+    if ((params.name === 'submit_codec_result_v2' || params.name === 'replace_codec_draft_v2') && submit) {
+      const args = params.arguments ?? {}
+      let replace: { id: string; version: string } | undefined
+      if (params.name === 'replace_codec_draft_v2') {
+        const { id, version } = args
+        if (typeof id !== 'string' || !/^codec-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id)
+          || typeof version !== 'string' || !/^[a-f0-9]{64}$/.test(version) || Object.keys(args).length !== 3) {
+          return structured({ valid: false, stage: 'envelope', reason: 'invalid-draft-replacement' })
+        }
+        replace = { id, version }
+      }
+      const checked = validateCodecSubmission(replace ? args.submission : args, registered)
+      if (!checked.valid) return structured(checked)
+      try { return structured({ valid: true, ...await submit(checked, replace) }) }
+      catch (error) {
+        const reason = error instanceof Error && /^(result-outside-registration|invalid-first-failure|attempt-conflict|invalid-candidate-fields-or-reference|invalid-codec-observations|registration-inactive|draft-conflict|stale-codec-draft)$/.test(error.message)
+          ? error.message : 'codec-submission-failed'
+        return structured({ valid: false, stage: 'storage', reason })
+      }
     }
     throw new McpError(ErrorCode.InvalidParams, 'Tool unavailable for this credential')
   })
@@ -211,7 +237,8 @@ export async function serveCellMcp({ request, env }: { request: Request; env: Ce
     const boundedRequest = new Request(request.url, { method: 'POST', headers: request.headers, body: raw })
     const server = new Server({ name: 'kata-cell', version: '1.0.0' }, { capabilities: { tools: {} } })
     if (negotiation && plugin) {
-      addCodecNegotiationTools(server, () => registeredCodecSubmissions(cell, plugin.scope))
+      addCodecNegotiationTools(server, () => registeredCodecSubmissions(cell, plugin.scope),
+        (checked, replace) => submitCodecDraft(cell, checked, plugin.scope, replace))
     } else {
       await initializeCell(cell)
       addTools(server, cell, submitter, plugin?.scope)

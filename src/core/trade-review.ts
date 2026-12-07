@@ -1,3 +1,4 @@
+import type { CodecApproval } from './codec-review'
 import type { Candidates, EstimateItem } from './validator'
 import { addYen, itemSubtotal, standardConsumptionTax, type YenAmount } from './yen'
 
@@ -30,6 +31,7 @@ export type Review = {
   draftApproval?: { version: string; request: string; actor: string; at: string }
   submitted?: { tokenId: string; name: string }
   conversion?: Conversion
+  codecApproval?: CodecApproval
 }
 export type Candidate = { evidence: EvidenceBook; conversion?: Conversion }
 export type TradeRecord = { id: string; type: string; fields: Candidates; review?: Review; revisionId?: string }
@@ -106,7 +108,7 @@ export function validBook(value: unknown): value is EvidenceBook {
   return record(value) && Object.values(value).every(list => Array.isArray(list) && list.length <= 16 && list.every(validEvidence))
 }
 
-export function provenance(values: Candidates, book: EvidenceBook) {
+export function provenance(values: Candidates, book: EvidenceBook, requireIndependent?: ReadonlySet<string>) {
   const index = new Map<string, Evidence>()
   const duplicate = new Set<string>()
   for (const list of Object.values(book)) for (const item of list) {
@@ -141,7 +143,7 @@ export function provenance(values: Candidates, book: EvidenceBook) {
     const pair = matching.some((a, i) => matching.slice(i + 1).some(b => independent(a.observations, b.observations)))
     const issue = value === null || !evidence.length ? 'unknown-source'
       : lineage ?? (conflicts ? 'conflicting-values'
-        : money.has(field) && !pair ? 'independent-sources-required'
+        : (money.has(field) || requireIndependent?.has(field)) && !pair ? 'independent-sources-required'
         : !evidence.some(item => stable(item.value) === stable(value)) ? 'value-mismatch' : undefined)
     return { field, value, evidence, claims, issue }
   })
@@ -193,6 +195,14 @@ export function validReview(value: unknown, values: Candidates): value is Review
   if (value.submitted !== undefined && (!record(value.submitted) || !text(value.submitted.tokenId)
     || !text(value.submitted.name))) return false
   if (value.conversion !== undefined && !validConversion(value.conversion, {})) return false
+  if (value.codecApproval !== undefined) {
+    const proof = value.codecApproval
+    if (!record(proof) || !keys(proof, ['attemptId', 'reportId', 'disposition', 'baseRevision'])
+      || typeof proof.attemptId !== 'string' || !/^v2:[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(proof.attemptId)
+      || typeof proof.reportId !== 'string' || !/^[a-f0-9]{64}$/.test(proof.reportId)
+      || proof.disposition !== 'accepted' && proof.disposition !== 'reviewed'
+      || proof.baseRevision !== undefined && !text(proof.baseRevision)) return false
+  }
   const book: EvidenceBook = {}
   for (const [key, field] of Object.entries(value.fields)) {
     if (!record(field) || !has(values, key) || stable(values[key]) !== stable(field.value)
