@@ -1,6 +1,9 @@
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
 import { CallToolRequestSchema, ErrorCode, ListToolsRequestSchema, McpError, type Tool } from '@modelcontextprotocol/sdk/types.js'
+import { codecSubmissionV2, negotiateCodecSubmission, validateCodecSubmission,
+  type CodecSubmissionPin } from '../src/core/codec-submission'
+import { importContract, xlsxRelease } from '../src/core/plugin-store'
 import { draftSchemas, type FieldIssue } from '../src/core/validator'
 import { fieldIssues, isRecord, readTypedDocuments, referenceIssues } from './cell-documents'
 import { parseCandidate, proposeDraft, recordImportFailure } from './cell-drafts'
@@ -140,6 +143,44 @@ export function addTools(server: Server, cell: CellDatabase, submitter: { tokenI
   })
 }
 
+const negotiationTools = [
+  { name: 'negotiate_codec_submission', description: 'Resolve or recheck a codec submission version for this registration.' },
+  { name: 'validate_codec_result_v2', description: 'Validate one v2 result and its Loss Report without saving or publishing.' },
+] as const
+
+async function registeredCodecSubmissions(cell: CellDatabase, scope: PluginScope): Promise<CodecSubmissionPin[]> {
+  const { manifest, descriptor, releaseHash } = scope.registration
+  if (!descriptor || !await pluginScopeCurrent(cell, scope)
+    || manifest.id !== xlsxRelease.id || manifest.version !== xlsxRelease.version || releaseHash !== xlsxRelease.hash
+    || descriptor.inputSchema.operation !== 'create' || descriptor.outputSchema.success !== 'proposal'
+    || !['estimate_propose', 'record_import_failure'].every(tool => descriptor.permissions.tools.includes(tool))) return []
+  const target = { kind: 'builtin' as const, ...manifest.targetTypes[0] }
+  const common = { codecId: manifest.id, implementationVersion: manifest.version, releaseHash,
+    descriptorVersion: descriptor.descriptorVersion, operation: 'create', direction: 'output', target } as const
+  // The opt-in transport adds validation support for this exact registration.
+  // The legacy binary keeps declaring only the version it implements.
+  return [{ ...common, contract: importContract }, { ...common, contract: codecSubmissionV2 }]
+}
+
+export function addCodecNegotiationTools(server: Server, grants: () => Promise<readonly CodecSubmissionPin[]>) {
+  server.setRequestHandler(ListToolsRequestSchema, async () => ({
+    tools: (await grants()).length ? negotiationTools.map(tool => ({ ...tool,
+      inputSchema: { type: 'object' as const }, annotations: { readOnlyHint: true, destructiveHint: false },
+    })) : [],
+  }))
+  server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
+    const registered = await grants()
+    if (!registered.length) return structured({ valid: false, stage: 'authorization', reason: 'registration-unavailable' })
+    if (params.name === 'negotiate_codec_submission') {
+      return structured(negotiateCodecSubmission(params.arguments, registered))
+    }
+    if (params.name === 'validate_codec_result_v2') {
+      return structured(validateCodecSubmission(params.arguments, registered))
+    }
+    throw new McpError(ErrorCode.InvalidParams, 'Tool unavailable for this credential')
+  })
+}
+
 const maxRequestSize = 128 * 1024
 const json = (message: string, status: number, extra?: Record<string, string>) =>
   Response.json({ message }, { status, headers: { 'Cache-Control': 'no-store', ...extra } })
@@ -155,6 +196,9 @@ export async function serveCellMcp({ request, env }: { request: Request; env: Ce
     const plugin = await authenticatePlugin(env, authorization)
     const token = plugin ? undefined : await authenticateCellToken(env, authorization)
     if (!plugin && !token) return json('Valid cell credential required', 401, { 'WWW-Authenticate': 'Bearer' })
+    const negotiation = request.headers.get('Kata-Codec-Negotiation')
+    if (negotiation !== null && negotiation !== '1') return json('Unsupported codec negotiation mode', 400)
+    if (negotiation && !plugin) return json('Registered codec credential required', 403)
     const entry = token && await findCell(env, token.userId)
     if (!plugin && !entry) return json('Cell not found', 403)
     const cell = plugin?.cell ?? openCell(env, entry!.cellDbId)
@@ -166,8 +210,12 @@ export async function serveCellMcp({ request, env }: { request: Request; env: Ce
     if (raw.byteLength > maxRequestSize) return json('Request too large', 413)
     const boundedRequest = new Request(request.url, { method: 'POST', headers: request.headers, body: raw })
     const server = new Server({ name: 'kata-cell', version: '1.0.0' }, { capabilities: { tools: {} } })
-    await initializeCell(cell)
-    addTools(server, cell, submitter, plugin?.scope)
+    if (negotiation && plugin) {
+      addCodecNegotiationTools(server, () => registeredCodecSubmissions(cell, plugin.scope))
+    } else {
+      await initializeCell(cell)
+      addTools(server, cell, submitter, plugin?.scope)
+    }
     const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })
     await server.connect(transport)
     try {
