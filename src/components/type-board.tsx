@@ -84,8 +84,10 @@ export function TypeBoard({ active, locale, type, types, records, allRecords, ac
   const choices = group?.values ?? []
   const lookup = new Map(records.map(record => [record.id, record]))
   const searching = !!query.words.trim() || query.conditions.length > 0
-  const filtered = searching ? searchEntries(records.filter(record => usableTrade(record.type, record.fields, record.review))
-    .map(toSearchEntry), query).documents.map(record => lookup.get(record.id)!) : records
+  const usableRecords = records.filter(record => usableTrade(record.type, record.fields, record.review))
+  const filtered = searching
+    ? searchEntries(usableRecords.map(toSearchEntry), query).documents.map(record => lookup.get(record.id)!)
+    : usableRecords
   const dueField = type.fields.find(field => field.type === 'date' && field.name === '기한')
     ?? type.fields.find(field => field.type === 'date' && field.name.endsWith('기한'))
   const cardMeta = (record: DocumentRecord) => editableValues(record.type, record.fields)

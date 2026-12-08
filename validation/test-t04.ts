@@ -490,6 +490,36 @@ test('Version-1 backup is restored as unknown and cannot supply a new confirmed 
   assert.equal((await pushDocuments(cell, [await reviewed('청구서', invoice('legacy-quote'))]))[0].reason, 'estimate-unconfirmed')
 })
 
+test('TypeBoard excludes restored unconfirmed quotes from the unfiltered list and lanes', async () => {
+  const { cell } = await isolatedCell()
+  const typeName = '견적서'
+  const { 소비세: _tax, ...legacy } = { ...quote, 건명: 'Restored unconfirmed quote' }
+  const archive = { format: 'kata-cell', version: 1, types: [previousTradeSchemas[0]], relations: [],
+    documents: [{ id: 'legacy-quote', type: typeName, typeVersion: 1, fields: legacy, createdAt: time, updatedAt: time }] }
+  assert.equal((await restoreDocuments(cell, JSON.stringify(archive))).verified, true)
+  const confirmed = await reviewed(typeName, { ...quote, 건명: 'Confirmed board quote' })
+  assert.equal((await pushDocuments(cell, [confirmed]))[0].status, 'inserted')
+  const records = (await pullDocuments(cell)).map(({ created_at, updated_at, ...record }) =>
+    ({ ...record, createdAt: created_at, updatedAt: updated_at }))
+  assert.equal(records.length, 2)
+  assert.equal(records.find(record => record.id === 'legacy-quote')?.typeVersion, 1)
+  assert.equal(records.find(record => record.id === 'legacy-quote')?.review, undefined)
+
+  const [{ createElement }, { renderToStaticMarkup }, { TypeBoard }, { requireBuiltinType }] = await Promise.all([
+    import('react'), import('react-dom/server'), import('../src/components/type-board'), import('../src/core/builtin-types'),
+  ])
+  const type = { key: typeName, name: typeName, fields: requireBuiltinType(typeName, 2).fields }
+  const noop = () => {}
+  for (const board of [false, true]) {
+    const html = renderToStaticMarkup(createElement(TypeBoard, {
+      active: true, locale: 'ko', type, types: [type], board, records, allRecords: records,
+      onBoard: noop, onMap: noop, onType: noop, onClose: noop, onOpen: noop, onSaved: noop,
+    }))
+    assert.match(html, /Confirmed board quote/)
+    assert.doesNotMatch(html, /Restored unconfirmed quote/)
+  }
+})
+
 test('Plugin manifests reject ranges, underdeclared connections, missing fields, duplicates and limits', () => {
   const { manifest } = pluginCatalog[0]
   assert.deepEqual(validateManifest(manifest), { manifest })
