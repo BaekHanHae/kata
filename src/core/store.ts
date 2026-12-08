@@ -1,7 +1,10 @@
+import { codecCandidate, codecConfirmation, codecDraftReview, type CodecDraftReview } from './codec-review'
+import { codecSubmissionV2, validateCodecSubmission, type CodecSubmissionPin } from './codec-submission'
+import { pluginCatalog, xlsxRelease } from './plugin-store'
 import { invoiceBalance, invoiceHeads, invoiceMoneyIssue, parsePayment, paymentIssue, type Payment } from './invoice-money'
 import { emptyExchange, type ExchangeState, type ExchangeStore } from './document-exchange'
 import { generateTransferKey, type TransferKey } from './transfer-envelope'
-import { calculatedTax, taxIssue, buildReview, cellEvidenceIssue, confirmedTrade, reviewVersion, stable, tradeType, tradeValues, usableTrade, validReview, type Candidate, type Review } from './trade-review'
+import { calculatedTax, taxIssue, buildReview, cellEvidenceIssue, confirmedTrade, reviewVersion, stable, tradeType, tradeValues, usableTrade, validReview, type Candidate, type EvidenceBook, type Review } from './trade-review'
 import { tradeIssue } from './trade-relations'
 import projectSeed from '../../project-kata.json'
 import { prepareArchiveImport } from './cell-archive'
@@ -29,6 +32,7 @@ const indexName = 'index_values'
 const headName = 'revision_heads'
 const exchangeName = 'document_exchange'
 const paymentsName = 'invoice_payments'
+const codecDraftsName = 'codec_drafts'
 
 export class MissingEstimateError extends Error {}
 
@@ -51,7 +55,7 @@ export function matchEstimate(records: DocumentRecord[], hint?: string) {
 
 function openDatabase(accountId?: string): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(accountId ? `${dbName}-account-${accountId}` : dbName, 6)
+    const request = indexedDB.open(accountId ? `${dbName}-account-${accountId}` : dbName, 7)
     request.onupgradeneeded = event => {
       const db = request.result
       const store = event.oldVersion === 0 ? db.createObjectStore(storeName, { keyPath: 'id' })
@@ -66,6 +70,7 @@ function openDatabase(accountId?: string): Promise<IDBDatabase> {
       }
       if (event.oldVersion < 5) db.createObjectStore(exchangeName)
       if (event.oldVersion < 6) db.createObjectStore(paymentsName, { keyPath: 'id' })
+      if (event.oldVersion < 7) db.createObjectStore(codecDraftsName)
       if (event.oldVersion > 0 && event.oldVersion < 4) {
         const all = store.getAll()
         all.onsuccess = () => {
@@ -101,7 +106,7 @@ async function transaction<T>(
   const database = await openDatabase(accountId)
   try {
     return await new Promise((resolve, reject) => {
-      const tx = database.transaction([storeName, indexName, headName, exchangeName, paymentsName], mode)
+      const tx = database.transaction([storeName, indexName, headName, exchangeName, paymentsName, codecDraftsName], mode)
       const request = run(tx)
       tx.oncomplete = () => resolve(request.result)
       tx.onabort = () => reject(tx.error ?? request.error ?? new Error('IndexedDB transaction aborted'))
@@ -152,15 +157,80 @@ export async function searchDocuments(query: SearchQuery, accountId?: string) {
 }
 
 export type LocalApproval = { candidate: Candidate; selected: string[]; individual: string[]; id?: string; version?: string }
+export type GuestCodecDraft = { id: string; type: string; fields: Candidates; candidate: Candidate; codec: CodecDraftReview; version: string }
+
+function guestCodecGrant(): CodecSubmissionPin {
+  const { manifest, descriptor } = pluginCatalog[0]
+  return { codecId: xlsxRelease.id, implementationVersion: xlsxRelease.version, releaseHash: xlsxRelease.hash,
+    descriptorVersion: descriptor.descriptorVersion, contract: codecSubmissionV2, operation: 'create', direction: 'output',
+    target: { kind: 'builtin', ...manifest.targetTypes[0] } }
+}
+
+export async function submitGuestCodecDraft(input: unknown, replace?: { id: string; version: string }): Promise<GuestCodecDraft> {
+  const checked = validateCodecSubmission(input, [guestCodecGrant()])
+  if (!checked.valid) throw new Error(checked.reason)
+  const { result } = checked
+  if (result.outcome !== 'proposal' || result.proposal.kind !== 'create') throw new Error('result-outside-registration')
+  const { fields } = result.proposal
+  const type = checked.selection.target.typeName
+  if (validate(estimateSchema.fields, fields).length) throw new Error('invalid-candidate-fields-or-reference')
+  const candidate = codecCandidate(result, new Date().toISOString())
+  if (!candidate) throw new Error('invalid-codec-observations')
+  const id = replace?.id ?? 'codec-' + result.attemptId.slice(3)
+  const codec = await codecDraftReview(result.lossReport)
+  const version = await reviewVersion([type, fields, candidate, codec])
+  const payload = canonicalFields({ result, replace })
+  const draft = { id, type, fields, candidate, codec, version }
+  let outcome: GuestCodecDraft | undefined
+  let reason = 'draft-conflict'
+  await transaction('readwrite', tx => {
+    const drafts = tx.objectStore(codecDraftsName)
+    const attempt = drafts.get(result.attemptId)
+    attempt.onsuccess = () => {
+      if (attempt.result) {
+        if (attempt.result.payload === payload) outcome = attempt.result.draft
+        else reason = 'attempt-conflict'
+        return
+      }
+      const prior = drafts.get(id)
+      prior.onsuccess = () => {
+        if (replace ? prior.result?.version !== replace.version : !!prior.result) {
+          if (replace) reason = 'stale-codec-draft'
+          return
+        }
+        drafts.put(draft, id)
+        drafts.add({ payload, draft }, result.attemptId)
+        outcome = draft
+      }
+    }
+    return attempt
+  })
+  if (!outcome) throw new Error(reason)
+  return outcome
+}
+
+export async function listGuestCodecDrafts(): Promise<GuestCodecDraft[]> {
+  const rows = await transaction('readonly', tx => tx.objectStore(codecDraftsName).getAll())
+  return rows.filter((row): row is GuestCodecDraft => !!row.codec)
+}
+
+export async function confirmGuestCodecDraft(draft: GuestCodecDraft, additional: EvidenceBook, selected: string[], individual: string[]) {
+  const evidence = { ...draft.candidate.evidence }
+  for (const [key, claims] of Object.entries(additional)) {
+    Object.defineProperty(evidence, key, { value: [...(Object.hasOwn(evidence, key) ? evidence[key] : []), ...claims], enumerable: true })
+  }
+  return saveDocument('estimate', draft.fields, undefined, { id: draft.id, candidate: { evidence }, selected, individual }, draft)
+}
+
 
 export async function saveDocument(kind: DraftType, candidates: Candidates, accountId?: string,
-  approval?: LocalApproval): Promise<DocumentRecord> {
+  approval?: LocalApproval, codecDraft?: GuestCodecDraft): Promise<DocumentRecord> {
   const schema = draftSchemas[kind]
   if (!approval || validate(schema.fields, candidates).length) throw new Error('Invalid or unconfirmed document')
   const fields = Object.fromEntries(schema.fields.filter(({ name }) => name in candidates)
     .map(({ name }) => [name, candidates[name]]))
   if (tradeType(schema.type_name)) {
-    fields.소비세 ??= calculatedTax(schema.type_name, fields)
+    if (!codecDraft) fields.소비세 ??= calculatedTax(schema.type_name, fields)
     const issue = taxIssue(schema.type_name, fields)
     if (issue) throw new Error(issue)
   }
@@ -169,6 +239,13 @@ export async function saveDocument(kind: DraftType, candidates: Candidates, acco
   const at = new Date().toISOString()
   const review = buildReview(schema.type_name, fields, approval.candidate, approval.selected, approval.individual,
     accountId ?? 'guest', at, version)
+  if (codecDraft) {
+    const decision = codecConfirmation(codecDraft.codec, schema.type_name, fields, approval.candidate.evidence, approval.selected)
+    if ('reason' in decision) throw new Error(decision.reason)
+    review.codecApproval = decision.approval
+    review.draftApproval = { version: codecDraft.version, actor: 'guest', at,
+      request: await reviewVersion([approval.selected, approval.individual, approval.candidate.evidence]) }
+  }
   if (!validReview(review, tradeValues(schema.type_name, fields)) || !confirmedTrade(schema.type_name, fields, review)) throw new Error('unconfirmed-fields')
   const record: DocumentRecord = { id: approval.id ?? crypto.randomUUID(), type: schema.type_name,
     fields, createdAt: at, updatedAt: at, review, typeVersion: schema.type_version }
@@ -176,7 +253,7 @@ export async function saveDocument(kind: DraftType, candidates: Candidates, acco
   let saved: DocumentRecord | undefined
   await transaction('readwrite', tx => {
     const lookup = tx.objectStore(storeName).getAll()
-    lookup.onsuccess = () => {
+    const save = () => {
       const records = lookup.result as DocumentRecord[]
       const existing = records.find(item => item.id === record.id)
       if (existing) {
@@ -190,8 +267,17 @@ export async function saveDocument(kind: DraftType, candidates: Candidates, acco
       checkLocalInvoiceMoney(tx, record, records, issue => {
         if (issue) { error = issue; return }
         writeRecord(tx, record)
+        if (codecDraft) tx.objectStore(codecDraftsName).delete(codecDraft.id)
         saved = record
       })
+    }
+    lookup.onsuccess = () => {
+      if (!codecDraft) { save(); return }
+      const pending = tx.objectStore(codecDraftsName).get(codecDraft.id)
+      pending.onsuccess = () => {
+        if (canonicalFields(pending.result) !== canonicalFields(codecDraft)) { error = 'stale-confirmation'; return }
+        save()
+      }
     }
     return lookup
   }, accountId)
@@ -261,6 +347,7 @@ export async function confirmRevisions(records: DocumentRecord[], accountId: str
 
 export async function saveRevision(document: DocumentRecord, snapshot: Candidates, reason?: RevisionReason, accountId?: string, mergeId?: string, approval?: LocalApproval) {
   let saved: DocumentRecord | undefined
+  const priorCodec = !accountId ? document.review?.codecApproval : undefined
   if (tradeType(document.type) && snapshot.상태 !== '취소') {
     const tax = calculatedTax(document.type, snapshot)
     if (tax === undefined) throw new Error('tax-calculation')
@@ -274,8 +361,20 @@ export async function saveRevision(document: DocumentRecord, snapshot: Candidate
   if (changed.length && !approval) throw new Error('unconfirmed-fields')
   const review = buildReview(document.type, snapshot, approval?.candidate ?? { evidence: {} },
     approval?.selected ?? changed, approval?.individual ?? changed, accountId ?? 'guest', at, version, document.review)
+  if (priorCodec) {
+    const prior = await transaction('readonly', tx => tx.objectStore(codecDraftsName).get(priorCodec.attemptId))
+    const codec: CodecDraftReview | undefined = prior?.draft?.codec
+    if (!codec || codec.reportId !== priorCodec.reportId) throw new Error('stale-confirmation')
+    const evidence = Object.fromEntries(Object.entries(review.fields).map(([key, claim]) => [key, claim.evidence]))
+    const base = document.revisionId ?? document.id
+    const decision = codecConfirmation(codec, document.type, snapshot, evidence, Object.keys(review.fields), base)
+    if ('reason' in decision) throw new Error(decision.reason)
+    review.codecApproval = decision.approval
+    review.draftApproval = { actor: 'guest', at, version: await reviewVersion([snapshot, codec.reportId, base]),
+      request: await reviewVersion(approval ?? {}) }
+  }
   if (!validReview(review, tradeValues(document.type, snapshot)) || !confirmedTrade(document.type, snapshot, review)) throw new Error('unconfirmed-fields')
-  let error = 'conflict'
+  let error = priorCodec ? 'stale-base-revision' : 'conflict'
   await transaction('readwrite', tx => {
     const store = tx.objectStore(storeName)
     const head = tx.objectStore(headName).get(document.id)

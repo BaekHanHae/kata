@@ -3,7 +3,7 @@ import { activatePlugin, deactivatePlugin, issuePluginCredential, listPluginAtte
 import { readCellPayments, saveCellPayment } from './invoice-payments'
 import { createAuth } from './auth'
 import { isRecord } from './cell-documents'
-import { confirmDraft, discardDraft, listDrafts, listImportFailures } from './cell-drafts'
+import { confirmCodecRevision, confirmDraft, discardDraft, listDrafts, listImportFailures } from './cell-drafts'
 import { findCell, openCell, initializeCell, type CellEnv } from './cell-storage'
 import { createCellToken, listCellTokens, revokeCellToken } from './cell-tokens'
 
@@ -87,13 +87,20 @@ export function cellManagementApi(resource: 'tokens' | 'drafts' | 'plugins' | 'p
           return reply({ token: await createCellToken(env, userId, name) }, 201)
         }
       }
+      if (resource === 'drafts' && method === 'POST' && data.action === 'confirm-codec-revision') {
+        const db = openCell(env, entry.cellDbId)
+        await initializeCell(db)
+        const result = await confirmCodecRevision(db, userId, data)
+        return result.outcome === 'confirmed' ? reply({ document: result.document }) : reply({ message: result.reason }, 422)
+      }
       const { id } = data
       if (resource === 'drafts' && method === 'GET') {
         const db = openCell(env, entry.cellDbId)
         await initializeCell(db)
         return reply({ drafts: await listDrafts(db), failures: await listImportFailures(db) })
       }
-      if (typeof id !== 'string' || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id)) {
+      if (typeof id !== 'string' || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(
+        resource === 'drafts' && id.startsWith('codec-') ? id.slice(6) : id)) {
         return reply({ message: 'Invalid ID' }, 400)
       }
       if (resource === 'tokens') {
@@ -109,7 +116,9 @@ export function cellManagementApi(resource: 'tokens' | 'drafts' | 'plugins' | 'p
         || individual.some(key => typeof key !== 'string') || !Array.isArray(selected) || selected.some(key => typeof key !== 'string')) return reply({ message: 'Invalid review' }, 400)
       const result = await confirmDraft(db, id, userId, version, selected, individual, evidence, reentered)
       if (result.outcome === 'missing') return reply({ message: 'Draft not found' }, 404)
-      if (result.outcome === 'invalid') return reply({ message: result.reason, issues: result.issues }, 422)
+      if (result.outcome === 'invalid') return reply({
+        message: result.reason, ...('issues' in result ? { issues: result.issues } : {}),
+      }, 422)
       return reply({ document: result.document })
     } catch (error) {
       if (error instanceof PluginStoreError) return reply({ message: error.message }, 422)

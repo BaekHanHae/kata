@@ -1,3 +1,4 @@
+import type { CodecApproval } from './codec-review'
 import type { Candidates, EstimateItem } from './validator'
 import { addYen, itemSubtotal, standardConsumptionTax, type YenAmount } from './yen'
 
@@ -30,6 +31,7 @@ export type Review = {
   draftApproval?: { version: string; request: string; actor: string; at: string }
   submitted?: { tokenId: string; name: string }
   conversion?: Conversion
+  codecApproval?: CodecApproval
 }
 export type Candidate = { evidence: EvidenceBook; conversion?: Conversion }
 export type ReviewIssue = { field: string; code: string }
@@ -125,7 +127,7 @@ function calculationInputs(values: Candidates, field: string) {
   return Object.keys(values).filter(key => /^항목\.\d+\.(수량|단가)$/.test(key))
 }
 
-export function provenance(values: Candidates, book: EvidenceBook) {
+export function provenance(values: Candidates, book: EvidenceBook, requireIndependent?: ReadonlySet<string>) {
   const index = new Map<string, Evidence>()
   const duplicate = new Set<string>()
   for (const list of Object.values(book)) for (const item of list) {
@@ -160,13 +162,13 @@ export function provenance(values: Candidates, book: EvidenceBook) {
     const pair = matching.some((a, i) => matching.slice(i + 1).some(b => independent(a.observations, b.observations)))
     const issue = value === null || !evidence.length ? 'unknown-source'
       : lineage ?? (conflicts ? 'conflicting-values'
-        : money.has(field) && !pair ? 'independent-sources-required'
+        : (money.has(field) || requireIndependent?.has(field)) && !pair ? 'independent-sources-required'
         : !evidence.some(item => stable(item.value) === stable(value)) ? 'value-mismatch' : undefined)
     return { field, value, evidence, claims, issue }
   })
   const items = rows.filter(({ field }) => /^항목\.\d+\.(품목|수량|단가)$/.test(field))
   for (const row of rows) {
-    if (!money.has(row.field) || row.issue !== 'independent-sources-required') continue
+    if (!money.has(row.field) || requireIndependent?.has(row.field) || row.issue !== 'independent-sources-required') continue
     const calculation = row.evidence.find(({ id, value, source }) => source.kind === 'calculation'
       && source.original === 'kata-jpy-items' && source.version === '1' && source.position === row.field
       && !duplicate.has(id) && stable(value) === stable(row.value)
@@ -275,6 +277,14 @@ export function validReview(value: unknown, values: Candidates): value is Review
   if (value.submitted !== undefined && (!record(value.submitted) || !text(value.submitted.tokenId)
     || !text(value.submitted.name))) return false
   if (value.conversion !== undefined && !validConversion(value.conversion, {})) return false
+  if (value.codecApproval !== undefined) {
+    const proof = value.codecApproval
+    if (!record(proof) || !keys(proof, ['attemptId', 'reportId', 'disposition', 'baseRevision'])
+      || typeof proof.attemptId !== 'string' || !/^v2:[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(proof.attemptId)
+      || typeof proof.reportId !== 'string' || !/^[a-f0-9]{64}$/.test(proof.reportId)
+      || proof.disposition !== 'accepted' && proof.disposition !== 'reviewed'
+      || proof.baseRevision !== undefined && !text(proof.baseRevision)) return false
+  }
   const book: EvidenceBook = {}
   for (const [key, field] of Object.entries(value.fields)) {
     if (!record(field) || !has(values, key) || stable(values[key]) !== stable(field.value)

@@ -670,12 +670,11 @@ test('Registered plugin scopes proposal and failure, keeps linked history and st
   } finally { await client.close(); await server.close() }
 })
 
-test('P1-3 audits XLSX normal, empty cell, and retry against the registered v1 MCP path', async t => {
-  const { Client } = await import('@modelcontextprotocol/sdk/client/index.js')
+test('P1-3 audits XLSX normal, empty cell, and retry against the registered v1 MCP path', async () => {
   const { Server } = await import('@modelcontextprotocol/sdk/server/index.js')
-  const { InMemoryTransport } = await import('@modelcontextprotocol/sdk/inMemory.js')
+  const { WebStandardStreamableHTTPServerTransport } = await import('@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js')
   const { addTools } = await import('../server/cell-mcp')
-  const { readFile } = await import('node:fs/promises')
+  const { readFile, writeFile } = await import('node:fs/promises')
   const { join } = await import('node:path')
   const { cell } = await isolatedCell()
   const { manifest, releaseHash } = pluginCatalog[0]
@@ -684,13 +683,25 @@ test('P1-3 audits XLSX normal, empty cell, and retry against the registered v1 M
   const credential = await issuePluginCredential(cell, actor, registration.id)
   const scope = await readPluginScope(cell, registration.id, credential)
   assert.ok(scope)
-  const server = new Server({ name: 'p13-fixture', version: '1' }, { capabilities: { tools: {} } })
-  addTools(server, cell, { tokenId: scope.tokenId, name: manifest.name }, scope)
-  const client = new Client({ name: 'p13-test', version: '1' })
-  const [local, remote] = InMemoryTransport.createLinkedPair()
-  await server.connect(remote)
-  await client.connect(local)
-  t.after(() => client.close())
+  const request = async (method: string, params?: unknown) => {
+    const server = new Server({ name: 'p13-fixture', version: '1' }, { capabilities: { tools: {} } })
+    addTools(server, cell, { tokenId: scope.tokenId, name: manifest.name }, scope)
+    const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true })
+    await server.connect(transport)
+    try {
+      const bytes = Buffer.from(JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }))
+      const response = await transport.handleRequest(new Request('http://localhost/mcp', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' }, body: bytes,
+      }))
+      const body = await response.json()
+      return { sha256: createHash('sha256').update(bytes).digest('hex'), status: response.status, body }
+    } finally {
+      await server.close()
+    }
+  }
+  const toolList = await request('tools/list')
+  assert.deepEqual(toolList.body.result.tools.map((tool: {name: string}) => tool.name).sort(),
+    ['estimate_propose', 'record_import_failure'])
 
   const itemNames = ['A', 'B', 'C', 'D', 'E'].map(suffix => '保守作業' + suffix)
   const expectedFields = {
@@ -723,11 +734,18 @@ test('P1-3 audits XLSX normal, empty cell, and retry against the registered v1 M
     } },
   } })
   type ToolCall = { tool: string; arguments: Record<string, unknown> }
+  const replay = []
   async function call(name: string, fallback: ToolCall) {
     const folder = process.env.KATA_P13_XLSX_RESULTS
     const input: ToolCall = folder ? JSON.parse(await readFile(join(folder, name + '.json'), 'utf8')) : fallback
     assert.equal(input.tool, fallback.tool)
-    return client.callTool({ name: input.tool, arguments: input.arguments })
+    const observed = await request('tools/call', { name: input.tool, arguments: input.arguments })
+    const attempts = await listPluginAttempts(cell, registration.id)
+    replay.push({ name, ...observed, attempts: attempts.attempts.map(({ at: _at, ...attempt }) => attempt),
+      drafts: (await listDrafts(cell)).map(({ id, type, fields, candidate }) => ({ id, type, fields, candidate }))
+        .sort((a, b) => a.id.localeCompare(b.id)), documents: (await cell.rows(`SELECT id FROM ${cell.table('documents')}`)).length })
+    assert.equal(observed.status, 200)
+    return observed.body.result
   }
   assert.deepEqual((await call('failed', { tool: 'record_import_failure', arguments: {
     ...source, id: first, hash: blankHash, reason, stage: 'extract',
@@ -760,6 +778,49 @@ test('P1-3 audits XLSX normal, empty cell, and retry against the registered v1 M
       assert.equal(observation.source.version, fileHash, key)
     }
   }
+  const capture = process.env.KATA_P21_REPLAY
+  if (capture) await writeFile(capture, JSON.stringify({ toolList, replay }, null, 2) + '\n')
+
+  const plugins = await import('../server/cell-plugins')
+  // The same fixture is replayed with the pre-adapter server for comparison.
+  if (!process.env.KATA_P21_BASELINE) {
+    const { readPluginAttemptReview } = plugins
+    for (const id of [first, normal, retry]) {
+      const review = await readPluginAttemptReview(cell, registration.id, id)
+      assert.ok(review)
+      assert.equal(review.registrationId, registration.id)
+      assert.equal(review.attemptId, id)
+      assert.equal(review.coverage, 'unassessed')
+      assert.equal(review.releaseHash, releaseHash)
+      assert.equal(review.fileHash, id === first ? blankHash : fileHash)
+      assert.equal(review.firstFailure, id === retry ? first : undefined)
+      if (id === first) {
+        assert.deepEqual(review.observations, [])
+        assert.deepEqual(review.failure, { stage: 'extract', reason })
+      } else {
+        assert.deepEqual(review.observations.toSorted((a, b) => a.field.localeCompare(b.field)), observations
+          .map(([field, cells, value]) => ({ field, position: '見積書!' + cells, value }))
+          .sort((a, b) => a.field.localeCompare(b.field)))
+      }
+    }
+    const attempts = cell.table('import_attempts')
+    const registrations = cell.table('plugin_registrations')
+    const types = cell.table('types')
+    const { payload } = (await cell.rows(`SELECT payload FROM ${attempts} WHERE id=?`, [normal]))[0]
+    const update = (sql: string, params: string[]) => cell.batch([{ sql, params }])
+    const changeAttempt = (encoded: string) => update(`UPDATE ${attempts} SET payload=? WHERE id=?`, [encoded, normal])
+    await changeAttempt(String(payload).replace('"type":"견적서"', '"type":"청구서"'))
+    assert.equal(await readPluginAttemptReview(cell, registration.id, normal), undefined)
+    await changeAttempt(String(payload))
+    await update(`UPDATE ${registrations} SET release_hash=? WHERE id=?`, ['0'.repeat(64), registration.id])
+    assert.equal(await readPluginAttemptReview(cell, registration.id, normal), undefined)
+    await update(`UPDATE ${registrations} SET release_hash=? WHERE id=?`, [releaseHash, registration.id])
+    const [type] = await cell.rows(`SELECT schema FROM ${types} WHERE name=? AND version=?`, ['견적서', '2'])
+    await update(`UPDATE ${types} SET schema=? WHERE name=? AND version=?`, ['{}', '견적서', '2'])
+    assert.equal(await readPluginAttemptReview(cell, registration.id, normal), undefined)
+    await update(`UPDATE ${types} SET schema=? WHERE name=? AND version=?`, [String(type.schema), '견적서', '2'])
+  }
+
   const pending = drafts.find(draft => draft.id === normal)!
   const selected = observations.map(([key]) => key)
   assert.equal((await confirmDraft(cell, normal, actor, pending.version, selected, [])).outcome, 'invalid')

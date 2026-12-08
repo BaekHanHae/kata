@@ -1,3 +1,5 @@
+import { manageCell } from '../core/cell-management'
+import type { CloudDocument } from '../core/sync-documents'
 import { TradeReviewForm } from './trade-review'
 import { calculatedTax, tradeType, type EvidenceBook } from '../core/trade-review'
 import { useEffect, useState, type ReactNode } from 'react'
@@ -173,10 +175,19 @@ export function RevisionPanel({ record, accountId, synced, locale, records, onSa
     if (requiresReason && !reason) { setError(t.reason); return }
     setBusy(true)
     try {
-      onSaved(await saveRevision(record, candidate, requiresReason ? reason : undefined, accountId, merge?.id,
-        approval && { candidate: { evidence: approval.evidence }, selected: approval.selected, individual: approval.individual }))
+      if (accountId && record.review?.codecApproval && !merge) {
+        const { document } = await manageCell<{ document: CloudDocument }>(accountId, 'drafts', 'POST', {
+          action: 'confirm-codec-revision', documentId: record.id, baseRevision: record.revisionId ?? record.id,
+          reportId: record.review.codecApproval.reportId, snapshot: candidate,
+          reason: requiresReason ? reason : undefined, ...approval,
+        })
+        onSaved({ ...record, fields: candidate, revisionId: document.id, updatedAt: document.updated_at, review: document.review })
+      } else {
+        onSaved(await saveRevision(record, candidate, requiresReason ? reason : undefined, accountId, merge?.id,
+          approval && { candidate: { evidence: approval.evidence }, selected: approval.selected, individual: approval.individual }))
+      }
       clear()
-    } catch (e) { setError(e instanceof Error && e.message === 'locked' ? t.locked : t.failed) }
+    } catch (e) { setError(e instanceof Error && e.message === 'locked' ? t.locked : e instanceof Error && /^(stale-base-revision|stale-confirmation)$/.test(e.message) ? e.message : t.failed) }
     finally { setBusy(false) }
   }
   const revisions = history?.revisions ?? []
