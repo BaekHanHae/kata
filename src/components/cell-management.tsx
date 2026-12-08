@@ -1,9 +1,9 @@
 import { tradeValues } from '../core/trade-review'
 import { TradeReviewForm } from './trade-review'
-import type { EvidenceBook } from '../core/trade-review'
+import type { EvidenceBook, ReviewIssue } from '../core/trade-review'
 import type { ImportFailure } from '../../server/cell-drafts'
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react'
-import { manageCell } from '../core/cell-management'
+import { CellManagementError, manageCell } from '../core/cell-management'
 import type { CellDraft } from '../../server/cell-drafts'
 import { Button } from './ui/button'
 
@@ -143,6 +143,7 @@ export function DraftInbox({ accountId, locale, onConfirm }: {
   const [failures, setFailures] = useState<ImportFailure[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [rejectedReview, setRejectedReview] = useState<{ id: string; version: string; issues: ReviewIssue[] }>()
   const id = useId()
 
   const refresh = useCallback(async (showError = false) => {
@@ -179,12 +180,15 @@ export function DraftInbox({ accountId, locale, onConfirm }: {
     refreshId.current += 1
     setBusy(true)
     setError('')
+    setRejectedReview(undefined)
     try {
       await manageCell(accountId, 'drafts', method, { id: draft.id, ...(method === 'POST' ? { version: draft.version, evidence, selected, individual } : {}) })
       setDrafts(current => current?.filter(item => item.id !== draft.id))
       if (method === 'POST') onConfirm()
     } catch (error) {
-      setError(reason(error) || t.failed)
+      if (error instanceof CellManagementError && error.issues.length) {
+        setRejectedReview({ id: draft.id, version: draft.version, issues: error.issues })
+      } else setError(reason(error) || t.failed)
     } finally {
       mutating.current = false
       setBusy(false)
@@ -215,6 +219,8 @@ export function DraftInbox({ accountId, locale, onConfirm }: {
           <DraftSourceComparison draft={draft} locale={locale} />
           <div className="cell-actions">
             <TradeReviewForm key={draft.version} type={draft.type} fields={draft.fields} candidate={draft.candidate}
+              actor={accountId} cellDraft serverIssues={rejectedReview?.id === draft.id && rejectedReview.version === draft.version
+                ? rejectedReview.issues : undefined}
               locale={locale} busy={busy} onConfirm={(evidence, selected, individual) =>
                 void act(draft, 'POST', evidence, selected, individual)} />
             <Button type="button" variant="outline" disabled={busy} onClick={() => act(draft, 'DELETE')}>{t.discard}</Button>

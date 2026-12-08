@@ -213,7 +213,7 @@ export function RevisionPanel({ record, accountId, synced, locale, records, onSa
       </form>}
       {(field || restore || merge) && tradeType(record.type) && !disabled && <TradeReviewForm
         key={JSON.stringify(candidate)} type={record.type} fields={candidate} candidate={{ evidence: {} }}
-        previous={record.review} locale={locale} busy={busy} onConfirm={(evidence, selected, individual) =>
+        previous={record.review} actor={accountId} locale={locale} busy={busy} onConfirm={(evidence, selected, individual) =>
           void save({ evidence, selected, individual })} />}
       <details onToggle={event => setHistoryOpen(event.currentTarget.open)}>
         <summary>{t.history}</summary>

@@ -1,42 +1,42 @@
-import { useState, type FormEvent } from 'react'
+import { useId, useState, type FormEvent } from 'react'
 import { Button } from './ui/button'
 import {
-  provenance, tradeValues, validBook, type Candidate, type EvidenceBook, type Review,
+  draftReviewFields, mergeEvidence, prepareReview, provenance, stable, taxIssue, tradeValues, validBook,
+  type Candidate, type EvidenceBook, type Review, type ReviewIssue,
 } from '../core/trade-review'
 import type { Candidates } from '../core/validator'
 
 const copy = {
-  ko: { title: '값 확인', pending: '미확인', unknown: '미상', confirm: '검토한 값 확정', individual: '개별 확인',
+  ko: { title: '값 확인', pending: '미확인', unknown: '미상', confirm: '검토한 값 확정', individual: '개별 확인', moneyCheck: '별도로 대조한 금액과 일치함을 확인',
     evidence: '추가 근거 (JSON)', invalid: '근거 JSON 형식을 확인하세요.', incomplete: '미확인 칸의 근거와 확인 표시를 점검하세요.',
     preview: '확정할 문서 값', sources: '값 출처', roots: '근거 원천', unknownRoot: '원천 미상' },
-  en: { title: 'Review values', pending: 'Unconfirmed', unknown: 'Unknown', confirm: 'Confirm reviewed values', individual: 'Confirm individually',
+  en: { title: 'Review values', pending: 'Unconfirmed', unknown: 'Unknown', confirm: 'Confirm reviewed values', individual: 'Confirm individually', moneyCheck: 'Confirm this matches an independently checked amount',
     evidence: 'Additional evidence (JSON)', invalid: 'Check the evidence JSON format.', incomplete: 'Check the evidence and review selection for unconfirmed fields.',
     preview: 'Document values to confirm', sources: 'Value sources', roots: 'Evidence roots', unknownRoot: 'Unknown root' },
-  ja: { title: '値を確認', pending: '未確認', unknown: '不明', confirm: '確認した値を確定', individual: '個別に確認',
+  ja: { title: '値を確認', pending: '未確認', unknown: '不明', confirm: '確認した値を確定', individual: '個別に確認', moneyCheck: '別途照合した金額との一致を確認',
     evidence: '追加の根拠（JSON）', invalid: '根拠のJSON形式を確認してください。', incomplete: '未確認の欄の根拠と確認欄を確認してください。',
     preview: '確定する文書の値', sources: '値の出典', roots: '根拠の原点', unknownRoot: '原点不明' },
 }
 type Locale = keyof typeof copy
 const fmt = (value: unknown) => typeof value === 'string' ? value : JSON.stringify(value)
 
-export function mergeEvidence(base: EvidenceBook, additional: EvidenceBook) {
-  const merged = { ...base }
-  for (const [key, list] of Object.entries(additional)) Object.defineProperty(merged, key, {
-    value: [...(Object.hasOwn(merged, key) ? merged[key] : []), ...list], enumerable: true, configurable: true,
-  })
-  return merged
-}
-
-export function TradeReviewForm({ type, fields, candidate, previous, locale, busy, onConfirm }: {
+export function TradeReviewForm({ type, fields, candidate, previous, locale, busy,
+  actor = 'guest', cellDraft, serverIssues = [], onConfirm }: {
   type: string; fields: Candidates; candidate: Candidate; previous?: Review; locale: Locale; busy?: boolean
+  actor?: string; cellDraft?: boolean; serverIssues?: ReviewIssue[]
   onConfirm: (additional: EvidenceBook, selected: string[], individual: string[]) => void
 }) {
   const t = copy[locale]
   const [additional, setAdditional] = useState<EvidenceBook>({})
   const [error, setError] = useState('')
-  const values = tradeValues(type, fields)
+  const [issues, setIssues] = useState<ReviewIssue[]>([])
+  const id = useId()
+  const reviewedFields = cellDraft ? draftReviewFields(type, fields, candidate) : fields
+  const values = tradeValues(type, reviewedFields)
   const all = provenance(values, mergeEvidence(candidate.evidence, additional))
-  const rows = all.filter(row => fmt(previous?.fields[row.field]?.value) !== fmt(row.value))
+  const selected = all.filter(row => stable(previous?.fields[row.field]?.value) !== stable(row.value)).map(row => row.field)
+  const blocked = new Map([...issues, ...serverIssues].map(({ field, code }) => [field, code]))
+  const rows = all.filter(row => selected.includes(row.field) || blocked.has(row.field))
 
   function readEvidence(raw: string): EvidenceBook | undefined {
     try {
@@ -49,17 +49,20 @@ export function TradeReviewForm({ type, fields, candidate, previous, locale, bus
     event.preventDefault()
     const data = new FormData(event.currentTarget)
     const next = readEvidence(String(data.get('evidence') ?? ''))
-    if (!next) { setError(t.invalid); return }
-    const selected = data.getAll('individual').map(String)
-    const prepared = provenance(values, mergeEvidence(candidate.evidence, next)).filter(row => rows.some(prior => prior.field === row.field))
-    if (prepared.some(row => row.issue && (row.issue !== 'unknown-source'
-      || row.field === '소계' || row.field === '합계' || row.value === null || !selected.includes(row.field)))) {
-      setAdditional(next)
-      setError(t.incomplete)
+    if (!next) { setIssues([]); setError(t.invalid); return }
+    setAdditional(next)
+    const individual = data.getAll('individual').map(String)
+    const taxProblem = cellDraft && taxIssue(type, reviewedFields)
+    const problems = taxProblem ? [{ field: '소비세', code: taxProblem }]
+      : prepareReview(type, reviewedFields, { ...candidate, evidence: mergeEvidence(candidate.evidence, next) },
+        selected, individual, actor, new Date().toISOString(), 'preview', previous).issues
+    setIssues(problems)
+    if (problems.length) {
+      setError('')
       return
     }
     setError('')
-    onConfirm(next, rows.map(row => row.field), selected)
+    onConfirm(next, selected, individual)
   }
 
   return <form onSubmit={submit}>
@@ -70,19 +73,23 @@ export function TradeReviewForm({ type, fields, candidate, previous, locale, bus
         <summary>{t.preview}</summary>
         <dl>{Object.entries(fields).map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{fmt(value)}</dd></div>)}</dl>
       </details>
-      {rows.length > 0 && <ul>{rows.map(row => <li key={row.field}>
+      {blocked.size > 0 && <p role="alert">{t.incomplete} {[...blocked].map(([field, code]) => field + ' (' + code + ')').join(', ')}</p>}
+      {rows.length > 0 && <ul>{rows.map((row, index) => <li key={row.field}>
         <strong>{row.field}</strong> · {row.value === null ? t.unknown : fmt(row.value)}
-        {row.issue && <> · {t.pending} ({row.issue})</>}
+        {blocked.has(row.field) && <span id={id + '-issue-' + index}> · {t.pending} ({blocked.get(row.field)})</span>}
         {row.claims.length > 0 && <ul>{row.claims.map(({ item, observations, issue }, index) =>
           <li key={item.id + index}>{fmt(item.value)} · {item.source.original} · {item.source.position}
             {' · '}{t.roots} {observations.map(root => [root.id, root.controller, root.path].join(' / ')).join(', ') || t.unknownRoot}
             {issue && ' · ' + issue}</li>)}</ul>}
-        <label><input type="checkbox" name="individual" value={row.field} /> {t.individual}</label>
+        <label><input type="checkbox" name="individual" value={row.field}
+          aria-describedby={blocked.has(row.field) ? id + '-issue-' + index : undefined} />
+          {' '}{row.field === '소계' || row.field === '합계' ? t.moneyCheck : t.individual}</label>
       </li>)}</ul>}
-      {rows.length > 0 && <label>{t.evidence}<textarea name="evidence" rows={3} /></label>}
+      {rows.length > 0 && <label>{t.evidence}<textarea name="evidence" rows={3}
+        aria-invalid={!!error} aria-describedby={error ? id + '-evidence-error' : undefined} /></label>}
       <Button type="submit">{t.confirm}</Button>
     </fieldset>
-    {error && <p role="alert">{error}</p>}
+    {error && <p id={id + '-evidence-error'} role="alert">{error}</p>}
   </form>
 }
 

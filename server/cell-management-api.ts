@@ -109,7 +109,7 @@ export function cellManagementApi(resource: 'tokens' | 'drafts' | 'plugins' | 'p
         || individual.some(key => typeof key !== 'string') || !Array.isArray(selected) || selected.some(key => typeof key !== 'string')) return reply({ message: 'Invalid review' }, 400)
       const result = await confirmDraft(db, id, userId, version, selected, individual, evidence)
       if (result.outcome === 'missing') return reply({ message: 'Draft not found' }, 404)
-      if (result.outcome === 'invalid') return reply({ message: result.reason }, 422)
+      if (result.outcome === 'invalid') return reply({ message: result.reason, issues: result.issues }, 422)
       return reply({ document: result.document })
     } catch (error) {
       if (error instanceof PluginStoreError) return reply({ message: error.message }, 422)

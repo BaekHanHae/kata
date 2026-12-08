@@ -32,6 +32,7 @@ export type Review = {
   conversion?: Conversion
 }
 export type Candidate = { evidence: EvidenceBook; conversion?: Conversion }
+export type ReviewIssue = { field: string; code: string }
 export type TradeRecord = { id: string; type: string; fields: Candidates; review?: Review; revisionId?: string }
 
 export const tradeType = (type: string) => type === '견적서' || type === '청구서'
@@ -84,6 +85,11 @@ export function taxIssue(type: string, fields: Candidates) {
   const calculated = calculatedTax(type, fields)
   if (calculated === undefined) return 'tax-calculation'
   if (fields.소비세 !== calculated) return 'tax-source-mismatch'
+}
+
+export function draftReviewFields(type: string, fields: Candidates, candidate: Candidate): Candidates {
+  if (!tradeType(type) || candidate.conversion || fields.소비세 != null) return fields
+  return { ...fields, 소비세: calculatedTax(type, fields) }
 }
 
 export function validEvidence(value: unknown): value is Evidence {
@@ -156,15 +162,24 @@ export function humanEvidence(values: Candidates, fields: string[], actor: strin
   }]]))
 }
 
-export function buildReview(type: string, fields: Candidates, candidate: Candidate, selected: string[],
-  individual: string[], actor: string, at: string, version: string, previous?: Review): Review {
+export function mergeEvidence(base: EvidenceBook, additional: EvidenceBook): EvidenceBook {
+  return Object.fromEntries([...new Set([...Object.keys(base), ...Object.keys(additional)])].map(field =>
+    [field, [...(has(base, field) ? base[field] : []), ...(has(additional, field) ? additional[field] : [])]]))
+}
+
+export function prepareReview(type: string, fields: Candidates, candidate: Candidate, selected: string[],
+  individual: string[], actor: string, at: string, version: string, previous?: Review) {
   const values = tradeValues(type, fields)
   const entries = Object.fromEntries(Object.entries(previous?.fields ?? {}).filter(([field, old]) =>
     has(values, field) && stable(values[field]) === stable(old.value)))
   const reviewed = new Set(selected)
-  const additions = humanEvidence(values, individual.filter(field => !candidate.evidence[field]?.length), actor, at)
   const book = { ...Object.fromEntries(Object.entries(entries).map(([field, item]) => [field, item.evidence])),
-    ...candidate.evidence, ...additions }
+    ...candidate.evidence }
+  const additions = humanEvidence(values, individual.filter(field => reviewed.has(field)
+    && (money.has(field) || !candidate.evidence[field]?.length)), actor, at)
+  for (const [field, evidence] of Object.entries(additions)) {
+    book[field] = money.has(field) ? [...(book[field] ?? []), ...evidence] : evidence
+  }
   const calculated = Object.keys(values).filter(key => /^항목\..+\.(수량|단가)$/.test(key))
   for (const field of ['소계', '합계', '소비세']) {
     if (!reviewed.has(field) || values[field] === null || !has(values, field)) continue
@@ -177,12 +192,34 @@ export function buildReview(type: string, fields: Candidates, candidate: Candida
       },
     }]
   }
+  const issues: ReviewIssue[] = []
   for (const item of provenance(values, book)) {
     if (reviewed.has(item.field) && !item.issue) {
       entries[item.field] = { value: item.value, evidence: item.evidence, by: actor, at }
+    } else if (reviewed.has(item.field) && item.issue) {
+      issues.push({ field: item.field, code: item.issue })
+    } else if (!has(entries, item.field)) {
+      issues.push({ field: item.field, code: item.issue ?? 'confirmation-required' })
     }
   }
-  return { version, approved: { actor, at }, fields: entries, conversion: candidate.conversion ?? previous?.conversion, submitted: previous?.submitted }
+  const review: Review = { version, approved: { actor, at }, fields: entries,
+    conversion: candidate.conversion ?? previous?.conversion, submitted: previous?.submitted }
+  // Validate the evidence that survives into the stored review as well. A claim
+  // can depend on a parent that was supplied in the candidate but not retained.
+  const stored = Object.fromEntries(Object.entries(entries).map(([field, item]) => [field, item.evidence]))
+  for (const issue of reviewEvidenceIssues(values, stored)) {
+    if (!issues.some(item => item.field === issue.field)) issues.push(issue)
+  }
+  return { review, issues }
+}
+
+export function buildReview(...args: Parameters<typeof prepareReview>): Review {
+  return prepareReview(...args).review
+}
+
+function reviewEvidenceIssues(values: Candidates, book: EvidenceBook): ReviewIssue[] {
+  return provenance(values, book).flatMap(({ field, issue }) =>
+    issue && has(book, field) ? [{ field, code: issue }] : [])
 }
 
 export function validReview(value: unknown, values: Candidates): value is Review {
@@ -199,7 +236,7 @@ export function validReview(value: unknown, values: Candidates): value is Review
       || !text(field.by) || !timestamp(field.at) || !Array.isArray(field.evidence) || !field.evidence.every(validEvidence)) return false
     Object.defineProperty(book, key, { value: field.evidence, enumerable: true })
   }
-  return provenance(values, book).every(field => !has(book, field.field) || !field.issue)
+  return reviewEvidenceIssues(values, book).length === 0
 }
 
 export function validConversion(value: unknown, values: Candidates): value is Conversion {

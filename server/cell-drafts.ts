@@ -1,6 +1,6 @@
 import { canonicalFields } from '../src/core/sync-documents'
 import {
-  buildReview, calculatedTax, confirmedTrade, reviewVersion, taxIssue, tradeType, tradeValues, validBook, validConversion,
+  draftReviewFields, mergeEvidence, prepareReview, reviewVersion, taxIssue, tradeValues, validBook, validConversion,
   type Candidate, type Conversion,
 } from '../src/core/trade-review'
 import type { Candidates } from '../src/core/validator'
@@ -151,22 +151,16 @@ export async function confirmDraft(cell: CellDatabase, id: string, actor: string
   const draft = await parseDraft(row)
   if (draft.version !== version) return { outcome: 'invalid' as const, reason: 'stale-confirmation' }
   if (additional !== undefined && !validBook(additional)) return { outcome: 'invalid' as const, reason: 'invalid-evidence' }
-  const evidence = { ...draft.candidate.evidence }
-  for (const [key, list] of Object.entries(additional ?? {})) {
-    Object.defineProperty(evidence, key, { value: [...(Object.hasOwn(evidence, key) ? evidence[key] : []), ...list],
-      enumerable: true, configurable: true })
-  }
-  const fields = { ...draft.fields }
-  if (tradeType(draft.type) && !draft.candidate.conversion) fields.소비세 ??= calculatedTax(draft.type, fields)
+  const evidence = mergeEvidence(draft.candidate.evidence, additional ?? {})
+  const fields = draftReviewFields(draft.type, draft.fields, draft.candidate)
   const taxProblem = taxIssue(draft.type, fields)
-  if (taxProblem) return { outcome: 'invalid' as const, reason: taxProblem }
+  if (taxProblem) return { outcome: 'invalid' as const, reason: taxProblem, issues: [{ field: '소비세', code: taxProblem }] }
   const at = new Date().toISOString()
-  const review = buildReview(draft.type, fields, { ...draft.candidate, evidence },
-    selected.filter(key => key === '소비세' || evidence[key]?.length || individual.includes(key)), individual,
-    actor, at, await reviewVersion(fields))
+  const { review, issues } = prepareReview(draft.type, fields, { ...draft.candidate, evidence },
+    selected, individual, actor, at, await reviewVersion(fields))
+  if (issues.length) return { outcome: 'invalid' as const, reason: 'unconfirmed-fields', issues }
   review.draftApproval = { version, request, actor, at }
   if (draft.tokenId) review.submitted = { tokenId: draft.tokenId, name: draft.source }
-  if (!confirmedTrade(draft.type, fields, review)) return { outcome: 'invalid' as const, reason: 'unconfirmed-fields' }
   const document = decode({
     id, type: draft.type, fields, created_at: draft.created_at, updated_at: at, review,
   })

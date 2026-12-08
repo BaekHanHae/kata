@@ -130,7 +130,8 @@ for (const [number, mode] of [['02', 'single'], ['03', 'copy']] as const) {
     [['소계', 'independent-sources-required'], ['합계', 'independent-sources-required']])
     const { draft, confirm } = await pending(cell, quoteType, fields, review)
     await assert.rejects(saveDocument('estimate', fields, undefined, review), /unconfirmed-fields/)
-    assert.deepEqual(await confirm(), { outcome: 'invalid', reason: 'unconfirmed-fields' })
+    assert.deepEqual(await confirm(), { outcome: 'invalid', reason: 'unconfirmed-fields',
+      issues: ['소계', '합계'].map(field => ({ field, code: 'independent-sources-required' })) })
     assert.equal((await listDrafts(cell))[0].id, draft.id)
     await assertUnpublished(cell, quoteType, fields, draft.id)
   })
@@ -152,7 +153,8 @@ test('04 observed XLSX tax and core calculation stay separate on rejection', asy
   assert.ok(parseCandidate(candidate, quoteType, fields, true))
   const { draft, confirm } = await pending(cell, quoteType, fields, { ...review, candidate })
   await assert.rejects(saveDocument('estimate', fields, undefined, review), /tax-source-mismatch/)
-  assert.deepEqual(await confirm(), { outcome: 'invalid', reason: 'tax-source-mismatch' })
+  assert.deepEqual(await confirm(), { outcome: 'invalid', reason: 'tax-source-mismatch',
+    issues: [{ field: '소비세', code: 'tax-source-mismatch' }] })
   const [retained] = await listDrafts(cell)
   assert.equal(retained.fields.소비세, 4800)
   assert.equal(retained.candidate.evidence.소비세[0].value, 4800)

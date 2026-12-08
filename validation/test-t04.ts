@@ -15,7 +15,8 @@ import {
   pendingRevisions, saveDocument, saveRevision, searchDocuments, type DocumentRecord,
 } from '../src/core/store'
 import {
-  buildReview, confirmedTrade, provenance, reviewVersion, tradeValues, type Candidate, type Evidence, type EvidenceBook,
+  buildReview, confirmedTrade, draftReviewFields, mergeEvidence, prepareReview, provenance, reviewVersion, tradeValues, validReview,
+  type Candidate, type Evidence, type EvidenceBook,
 } from '../src/core/trade-review'
 import { stable } from '../src/core/trade-review'
 import { previousTradeSchemas, type Candidates } from '../src/core/validator'
@@ -245,6 +246,55 @@ test('R4 conversion contract, failed import listing, and new converter version c
   assert.equal((await confirmDraft(cell, billId, actor, billDraft.version, Object.keys(billSources), [])).outcome, 'confirmed')
   assert.equal((await readTypedDocuments(cell, '청구서', billId)).document?.fields.근거견적, 'doc:' + draft.id)
   assert.equal((await readTypedDocuments(cell, '청구서', billId)).document?.review?.fields.합계.value, '1100')
+})
+
+test('Draft review uses the same evidence in the form and isolated cell, with or without individual confirmation', async () => {
+  const { cell } = await isolatedCell()
+  const type = '견적서'
+  const fields = { ...quote, 소비세: 6000, 항목: [{ 품목: 'Part', 수량: 5, 단가: 12000 }] }
+  const values = tradeValues(type, fields)
+  const selected = Object.keys(values)
+  const amounts = ['소계', '합계']
+  const evidence = Object.fromEntries(amounts.map(field => [field, [claim(field, values[field])]]))
+  const checked = [...selected]
+  const revised = (book: EvidenceBook) => ({ ...evidence, ...book })
+  const scenarios = [
+    { evidence, individual: [], issues: ['unknown-source', 'independent-sources-required'] },
+    { evidence, individual: checked, issues: [] },
+    { evidence: {}, individual: checked, issues: ['independent-sources-required'] },
+    { evidence: {}, additional: evidence, individual: checked, issues: [] },
+    { evidence: revised({ 합계: [claim('wrong-total', '66001')] }), individual: checked, issues: ['conflicting-values'] },
+    { evidence: revised({ 합계: [claim('copied-by-reviewer', values.합계, {
+      observation: { id: actor, controller: actor, path: 'person:' + actor },
+    })] }), individual: checked, issues: ['independent-sources-required'] },
+    { evidence: revised({ 거래처: [claim('wrong-buyer', 'Other buyer')] }), individual: checked, issues: ['value-mismatch'] },
+  ]
+  for (const scenario of scenarios) {
+    const candidate = { evidence: scenario.evidence }
+    const id = await proposeDraft(cell, type, fields, submitter, candidate)
+    const pending = (await listDrafts(cell)).find(item => item.id === id)!
+    const reviewedFields = draftReviewFields(pending.type, pending.fields, pending.candidate)
+    const additional = scenario.additional ?? {}
+    const preview = prepareReview(pending.type, reviewedFields,
+      { ...pending.candidate, evidence: mergeEvidence(pending.candidate.evidence, additional) },
+      selected, scenario.individual, actor, time, await reviewVersion(reviewedFields))
+    assert.deepEqual([...new Set(preview.issues.map(item => item.code))].sort(), [...scenario.issues].sort())
+    const result = await confirmDraft(cell, id, actor, pending.version, selected, scenario.individual, additional)
+    if (preview.issues.length) {
+      assert.equal(result.outcome, 'invalid')
+      assert.deepEqual(result.issues, preview.issues)
+      assert.equal(await findDocument(cell, id), undefined)
+      assert.ok((await listDrafts(cell)).some(item => item.id === id))
+      continue
+    }
+    assert.equal(result.outcome, 'confirmed')
+    const saved = await findDocument(cell, id)
+    assert.ok(validReview(saved?.review, values))
+    assert.ok(confirmedTrade(type, fields, saved.review))
+    assert.deepEqual(saved.review.fields.합계.evidence.map(item => item.source.kind), ['file', 'person', 'calculation'])
+    assert.equal(saved.review.fields.합계.value, '66000')
+    assert.equal((await listDrafts(cell)).some(item => item.id === id), false)
+  }
 })
 
 test('R5 stale version and confusable candidate stay pending; only changed values require new confirmation', async () => {

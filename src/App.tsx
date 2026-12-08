@@ -581,7 +581,7 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
                 onChange={event => editReviewField('연결사유', event.target.value)} /></label>
             </>}
             <TradeReviewForm key={JSON.stringify(draftFields(message))} type={kind} fields={draftFields(message)}
-              candidate={{ evidence: {} }} locale={locale} onConfirm={(evidence, selected, individual) =>
+              candidate={{ evidence: {} }} actor={accountId} locale={locale} onConfirm={(evidence, selected, individual) =>
                 void saveDraft(message, evidence, selected, individual)} />
             <Button type="button" onClick={() => setMessages(items => items.filter(item => item.id !== message.id))}>{t.close}</Button>
             <p role="status">{message.failed ? [workCopy.saveError, message.saveIssue].filter(Boolean).join(' · ') : pendingSaves.current.has(message.id) ? workCopy.saving : ''}</p>
