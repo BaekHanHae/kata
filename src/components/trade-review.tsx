@@ -2,29 +2,33 @@ import { useId, useState, type FormEvent } from 'react'
 import { Button } from './ui/button'
 import {
   draftReviewFields, mergeEvidence, prepareReview, provenance, stable, taxIssue, tradeValues, validBook,
-  type Candidate, type EvidenceBook, type Review, type ReviewIssue,
+  type AmountReentry, type Candidate, type EvidenceBook, type Review, type ReviewIssue,
 } from '../core/trade-review'
 import type { Candidates } from '../core/validator'
 
 const copy = {
   ko: { title: '값 확인', pending: '미확인', unknown: '미상', confirm: '검토한 값 확정', individual: '개별 확인', moneyCheck: '별도로 대조한 금액과 일치함을 확인',
+    reenter: '별도로 대조한 금액 재입력 (엔, 쉼표 없이)',
     evidence: '추가 근거 (JSON)', invalid: '근거 JSON 형식을 확인하세요.', incomplete: '미확인 칸의 근거와 확인 표시를 점검하세요.',
     preview: '확정할 문서 값', sources: '값 출처', roots: '근거 원천', unknownRoot: '원천 미상' },
   en: { title: 'Review values', pending: 'Unconfirmed', unknown: 'Unknown', confirm: 'Confirm reviewed values', individual: 'Confirm individually', moneyCheck: 'Confirm this matches an independently checked amount',
+    reenter: 'Re-enter the independently checked amount (JPY, no commas)',
     evidence: 'Additional evidence (JSON)', invalid: 'Check the evidence JSON format.', incomplete: 'Check the evidence and review selection for unconfirmed fields.',
     preview: 'Document values to confirm', sources: 'Value sources', roots: 'Evidence roots', unknownRoot: 'Unknown root' },
   ja: { title: '値を確認', pending: '未確認', unknown: '不明', confirm: '確認した値を確定', individual: '個別に確認', moneyCheck: '別途照合した金額との一致を確認',
+    reenter: '別途照合した金額を再入力（円、カンマなし）',
     evidence: '追加の根拠（JSON）', invalid: '根拠のJSON形式を確認してください。', incomplete: '未確認の欄の根拠と確認欄を確認してください。',
     preview: '確定する文書の値', sources: '値の出典', roots: '根拠の原点', unknownRoot: '原点不明' },
 }
 type Locale = keyof typeof copy
 const fmt = (value: unknown) => typeof value === 'string' ? value : JSON.stringify(value)
+const amountFields = ['소계', '합계'] as const
 
 export function TradeReviewForm({ type, fields, candidate, previous, locale, busy,
   actor = 'guest', cellDraft, serverIssues = [], onConfirm }: {
   type: string; fields: Candidates; candidate: Candidate; previous?: Review; locale: Locale; busy?: boolean
   actor?: string; cellDraft?: boolean; serverIssues?: ReviewIssue[]
-  onConfirm: (additional: EvidenceBook, selected: string[], individual: string[]) => void
+  onConfirm: (additional: EvidenceBook, selected: string[], individual: string[], reentered: AmountReentry) => void
 }) {
   const t = copy[locale]
   const [additional, setAdditional] = useState<EvidenceBook>({})
@@ -52,17 +56,22 @@ export function TradeReviewForm({ type, fields, candidate, previous, locale, bus
     if (!next) { setIssues([]); setError(t.invalid); return }
     setAdditional(next)
     const individual = data.getAll('individual').map(String)
+    const reentered: AmountReentry = {}
+    for (const field of amountFields) {
+      const amount = String(data.get('reentry-' + field) ?? '').trim()
+      if (amount) reentered[field] = amount
+    }
     const taxProblem = cellDraft && taxIssue(type, reviewedFields)
     const problems = taxProblem ? [{ field: '소비세', code: taxProblem }]
       : prepareReview(type, reviewedFields, { ...candidate, evidence: mergeEvidence(candidate.evidence, next) },
-        selected, individual, actor, new Date().toISOString(), 'preview', previous).issues
+        selected, individual, actor, new Date().toISOString(), 'preview', previous, reentered).issues
     setIssues(problems)
     if (problems.length) {
       setError('')
       return
     }
     setError('')
-    onConfirm(next, selected, individual)
+    onConfirm(next, selected, individual, reentered)
   }
 
   return <form onSubmit={submit}>
@@ -84,6 +93,12 @@ export function TradeReviewForm({ type, fields, candidate, previous, locale, bus
         <label><input type="checkbox" name="individual" value={row.field}
           aria-describedby={blocked.has(row.field) ? id + '-issue-' + index : undefined} />
           {' '}{row.field === '소계' || row.field === '합계' ? t.moneyCheck : t.individual}</label>
+        {cellDraft && (row.field === '소계' || row.field === '합계') && <label>
+          {row.field} · {t.reenter}{' '}
+          <input name={'reentry-' + row.field} inputMode="decimal" maxLength={64}
+            aria-invalid={blocked.has(row.field)}
+            aria-describedby={blocked.has(row.field) ? id + '-issue-' + index : undefined} />
+        </label>}
       </li>)}</ul>}
       {rows.length > 0 && <label>{t.evidence}<textarea name="evidence" rows={3}
         aria-invalid={!!error} aria-describedby={error ? id + '-evidence-error' : undefined} /></label>}

@@ -1,6 +1,6 @@
 import { canonicalFields } from '../src/core/sync-documents'
 import {
-  draftReviewFields, mergeEvidence, prepareReview, reviewVersion, taxIssue, tradeValues, validBook, validConversion,
+  draftReviewFields, mergeEvidence, prepareReview, reviewVersion, taxIssue, tradeValues, validAmountReentry, validBook, validConversion,
   type Candidate, type Conversion,
 } from '../src/core/trade-review'
 import type { Candidates } from '../src/core/validator'
@@ -134,12 +134,14 @@ export async function discardDraft(cell: CellDatabase, id: string) {
 }
 
 export async function confirmDraft(cell: CellDatabase, id: string, actor: string, version: string,
-  selected: string[], individual: string[], additional?: unknown) {
+  selected: string[], individual: string[], additional?: unknown, reentered: unknown = {}) {
+  if (!validAmountReentry(reentered)) return { outcome: 'invalid' as const, reason: 'invalid-amount-reentry' }
   const [result] = await cell.batch([
     { sql: `SELECT * FROM ${cell.table('drafts')} WHERE id = ?`, params: [id] },
   ])
   const row = result.results?.[0]
-  const request = await reviewVersion([[...new Set(selected)].sort(), [...new Set(individual)].sort(), additional ?? {}])
+  const request = await reviewVersion([[...new Set(selected)].sort(), [...new Set(individual)].sort(), additional ?? {},
+    ...(Object.keys(reentered).length ? [reentered] : [])])
   if (!row) {
     const existing = await findDocument(cell, id)
     if (existing?.review?.draftApproval?.version === version && existing.review.draftApproval.actor === actor
@@ -157,7 +159,7 @@ export async function confirmDraft(cell: CellDatabase, id: string, actor: string
   if (taxProblem) return { outcome: 'invalid' as const, reason: taxProblem, issues: [{ field: '소비세', code: taxProblem }] }
   const at = new Date().toISOString()
   const { review, issues } = prepareReview(draft.type, fields, { ...draft.candidate, evidence },
-    selected, individual, actor, at, await reviewVersion(fields))
+    selected, individual, actor, at, await reviewVersion(fields), undefined, reentered)
   if (issues.length) return { outcome: 'invalid' as const, reason: 'unconfirmed-fields', issues }
   review.draftApproval = { version, request, actor, at }
   if (draft.tokenId) review.submitted = { tokenId: draft.tokenId, name: draft.source }

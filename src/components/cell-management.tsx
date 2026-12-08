@@ -1,6 +1,6 @@
 import { tradeValues } from '../core/trade-review'
 import { TradeReviewForm } from './trade-review'
-import type { EvidenceBook, ReviewIssue } from '../core/trade-review'
+import type { AmountReentry, EvidenceBook, ReviewIssue } from '../core/trade-review'
 import type { ImportFailure } from '../../server/cell-drafts'
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { CellManagementError, manageCell } from '../core/cell-management'
@@ -174,7 +174,7 @@ export function DraftInbox({ accountId, locale, onConfirm }: {
   }, [refresh])
 
   async function act(draft: CellDraft, method: 'POST' | 'DELETE',
-    evidence?: EvidenceBook, selected?: string[], individual?: string[]) {
+    evidence?: EvidenceBook, selected?: string[], individual?: string[], reentered?: AmountReentry) {
     if (mutating.current) return
     mutating.current = true
     refreshId.current += 1
@@ -182,7 +182,8 @@ export function DraftInbox({ accountId, locale, onConfirm }: {
     setError('')
     setRejectedReview(undefined)
     try {
-      await manageCell(accountId, 'drafts', method, { id: draft.id, ...(method === 'POST' ? { version: draft.version, evidence, selected, individual } : {}) })
+      await manageCell(accountId, 'drafts', method, { id: draft.id,
+        ...(method === 'POST' ? { version: draft.version, evidence, selected, individual, reentered } : {}) })
       setDrafts(current => current?.filter(item => item.id !== draft.id))
       if (method === 'POST') onConfirm()
     } catch (error) {
@@ -221,8 +222,8 @@ export function DraftInbox({ accountId, locale, onConfirm }: {
             <TradeReviewForm key={draft.version} type={draft.type} fields={draft.fields} candidate={draft.candidate}
               actor={accountId} cellDraft serverIssues={rejectedReview?.id === draft.id && rejectedReview.version === draft.version
                 ? rejectedReview.issues : undefined}
-              locale={locale} busy={busy} onConfirm={(evidence, selected, individual) =>
-                void act(draft, 'POST', evidence, selected, individual)} />
+              locale={locale} busy={busy} onConfirm={(evidence, selected, individual, reentered) =>
+                void act(draft, 'POST', evidence, selected, individual, reentered)} />
             <Button type="button" variant="outline" disabled={busy} onClick={() => act(draft, 'DELETE')}>{t.discard}</Button>
           </div>
         </article>

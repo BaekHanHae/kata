@@ -104,10 +104,10 @@ export function cellManagementApi(resource: 'tokens' | 'drafts' | 'plugins' | 'p
       if (method === 'DELETE') {
         return await discardDraft(db, id) ? reply({ discarded: true }) : reply({ message: 'Draft not found' }, 404)
       }
-      const { version, individual = [], selected = [], evidence } = data
+      const { version, individual = [], selected = [], evidence, reentered } = data
       if (typeof version !== 'string' || !/^[a-f0-9]{64}$/.test(version) || !Array.isArray(individual)
         || individual.some(key => typeof key !== 'string') || !Array.isArray(selected) || selected.some(key => typeof key !== 'string')) return reply({ message: 'Invalid review' }, 400)
-      const result = await confirmDraft(db, id, userId, version, selected, individual, evidence)
+      const result = await confirmDraft(db, id, userId, version, selected, individual, evidence, reentered)
       if (result.outcome === 'missing') return reply({ message: 'Draft not found' }, 404)
       if (result.outcome === 'invalid') return reply({ message: result.reason, issues: result.issues }, 422)
       return reply({ document: result.document })

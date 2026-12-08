@@ -33,10 +33,12 @@ export type Review = {
 }
 export type Candidate = { evidence: EvidenceBook; conversion?: Conversion }
 export type ReviewIssue = { field: string; code: string }
+export type AmountReentry = Partial<Record<'소계' | '합계', string>>
 export type TradeRecord = { id: string; type: string; fields: Candidates; review?: Review; revisionId?: string }
 
 export const tradeType = (type: string) => type === '견적서' || type === '청구서'
 const money = new Set(['소계', '합계'])
+const reentryPosition = (field: string) => field + ':reentry'
 const has = (obj: object, key: string) => Object.hasOwn(obj, key)
 const record = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value)
@@ -112,6 +114,17 @@ export function validBook(value: unknown): value is EvidenceBook {
   return record(value) && Object.values(value).every(list => Array.isArray(list) && list.length <= 16 && list.every(validEvidence))
 }
 
+export function validAmountReentry(value: unknown): value is AmountReentry {
+  return record(value) && Object.entries(value).every(([field, amount]) =>
+    money.has(field) && typeof amount === 'string' && amount.length <= 64)
+}
+
+function calculationInputs(values: Candidates, field: string) {
+  if (field === '합계') return ['소계', '소비세']
+  if (field === '소비세') return ['소계']
+  return Object.keys(values).filter(key => /^항목\.\d+\.(수량|단가)$/.test(key))
+}
+
 export function provenance(values: Candidates, book: EvidenceBook) {
   const index = new Map<string, Evidence>()
   const duplicate = new Set<string>()
@@ -136,7 +149,7 @@ export function provenance(values: Candidates, book: EvidenceBook) {
     && a.every(x => b.every(y => x.id !== y.id && x.controller !== y.controller && x.path !== y.path
       && (!x.original || !y.original || x.original !== y.original)
       && (!x.fingerprint || !y.fingerprint || x.fingerprint !== y.fingerprint)))
-  return Object.entries(values).map(([field, value]) => {
+  const rows = Object.entries(values).map(([field, value]) => {
     const evidence = has(book, field) ? book[field] : []
     const claims = evidence.filter(item => item.source.kind !== 'calculation')
       .map(item => ({ item, ...roots(item, new Set()) }))
@@ -151,6 +164,24 @@ export function provenance(values: Candidates, book: EvidenceBook) {
         : !evidence.some(item => stable(item.value) === stable(value)) ? 'value-mismatch' : undefined)
     return { field, value, evidence, claims, issue }
   })
+  const items = rows.filter(({ field }) => /^항목\.\d+\.(품목|수량|단가)$/.test(field))
+  for (const row of rows) {
+    if (!money.has(row.field) || row.issue !== 'independent-sources-required') continue
+    const calculation = row.evidence.find(({ id, value, source }) => source.kind === 'calculation'
+      && source.original === 'kata-jpy-items' && source.version === '1' && source.position === row.field
+      && !duplicate.has(id) && stable(value) === stable(row.value)
+      && stable(source.inputs) === stable(calculationInputs(values, row.field)))
+    const reentry = row.claims.find(({ item: { source } }) => source.kind === 'person' && source.actor.kind === 'person'
+      && source.position === reentryPosition(row.field) && !source.parents?.length)
+    if (!calculation || !reentry) continue
+    if (row.claims.some(({ item }) => stable(item.value) !== stable(row.value))) {
+      row.issue = 'conflicting-values'
+    } else if (items.length > 0 && items.every(({ issue }) => !issue)
+      && (row.field === '소계' || rows.some(({ field, issue }) => field === '소비세' && !issue))) {
+      row.issue = undefined
+    }
+  }
+  return rows
 }
 
 export function humanEvidence(values: Candidates, fields: string[], actor: string, at: string): EvidenceBook {
@@ -168,32 +199,46 @@ export function mergeEvidence(base: EvidenceBook, additional: EvidenceBook): Evi
 }
 
 export function prepareReview(type: string, fields: Candidates, candidate: Candidate, selected: string[],
-  individual: string[], actor: string, at: string, version: string, previous?: Review) {
+  individual: string[], actor: string, at: string, version: string, previous?: Review, reentered: AmountReentry = {}) {
   const values = tradeValues(type, fields)
   const entries = Object.fromEntries(Object.entries(previous?.fields ?? {}).filter(([field, old]) =>
     has(values, field) && stable(values[field]) === stable(old.value)))
   const reviewed = new Set(selected)
-  const book = { ...Object.fromEntries(Object.entries(entries).map(([field, item]) => [field, item.evidence])),
-    ...candidate.evidence }
+  const book: EvidenceBook = Object.fromEntries(Object.entries(entries).map(([field, item]) => [field, item.evidence]))
+  for (const [field, evidence] of Object.entries(candidate.evidence)) {
+    Object.defineProperty(book, field, { enumerable: true, configurable: true, writable: true,
+      value: evidence.map(item => money.has(field) && item.source.position === reentryPosition(field)
+        ? { ...item, source: { ...item.source, position: field } } : item) })
+  }
   const additions = humanEvidence(values, individual.filter(field => reviewed.has(field)
     && (money.has(field) || !candidate.evidence[field]?.length)), actor, at)
+  const issues: ReviewIssue[] = []
   for (const [field, evidence] of Object.entries(additions)) {
+    const entered = reentered[field as keyof AmountReentry]?.trim()
+    if (money.has(field) && entered) {
+      if (!/^-?\d+(?:\.\d+)?$/.test(entered) || entered.length > 64) {
+        issues.push({ field, code: 'invalid-amount-reentry' })
+      } else {
+        evidence[0].value = String(addYen(0n, entered))
+        evidence[0].source.position = reentryPosition(field)
+        if (stable(evidence[0].value) !== stable(values[field])) issues.push({ field, code: 'conflicting-values' })
+      }
+    }
     book[field] = money.has(field) ? [...(book[field] ?? []), ...evidence] : evidence
   }
-  const calculated = Object.keys(values).filter(key => /^항목\..+\.(수량|단가)$/.test(key))
   for (const field of ['소계', '합계', '소비세']) {
     if (!reviewed.has(field) || values[field] === null || !has(values, field)) continue
     if (field === '소비세' && (candidate.evidence[field]?.length || values[field] !== calculatedTax(type, fields))) continue
     book[field] = [...(book[field] ?? []).filter(item => item.source.kind !== 'calculation'), {
       id: crypto.randomUUID(), value: values[field], source: {
         kind: 'calculation', original: field === '소비세' ? 'kata-jpy-standard-tax' : 'kata-jpy-items', version: '1', position: field,
-        inputs: field === '소계' ? calculated : field === '소비세' ? ['소계'] : ['소계', '소비세'],
+        inputs: calculationInputs(values, field),
         observedAt: at, recordedAt: at, actor: { kind: 'person', id: actor },
       },
     }]
   }
-  const issues: ReviewIssue[] = []
   for (const item of provenance(values, book)) {
+    if (issues.some(({ field }) => field === item.field)) continue
     if (reviewed.has(item.field) && !item.issue) {
       entries[item.field] = { value: item.value, evidence: item.evidence, by: actor, at }
     } else if (reviewed.has(item.field) && item.issue) {

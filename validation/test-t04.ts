@@ -297,6 +297,44 @@ test('Draft review uses the same evidence in the form and isolated cell, with or
   }
 })
 
+test('Derived amounts require a re-entry and reviewed item inputs to count the calculation', async () => {
+  const { cell } = await isolatedCell()
+  const type = '견적서'
+  const values = tradeValues(type, quote)
+  const selected = Object.keys(values)
+  const reentered = { 소계: '1000', 합계: '1100' }
+  const candidate = { evidence: {} }
+  const id = await proposeDraft(cell, type, quote, submitter, candidate)
+  const [draft] = await listDrafts(cell)
+
+  for (const input of ['항목.0.품목', '항목.0.수량', '항목.0.단가']) {
+    const someChecked = selected.filter(field => field !== input)
+    const result = await confirmDraft(cell, id, actor, draft.version, selected, someChecked, {}, reentered)
+    assert.equal(result.outcome, 'invalid')
+    assert.deepEqual(result.issues, [
+      { field: input, code: 'unknown-source' },
+      { field: '소계', code: 'independent-sources-required' },
+      { field: '합계', code: 'independent-sources-required' },
+    ])
+  }
+  const mismatch = await confirmDraft(cell, id, actor, draft.version, selected, selected, {}, { ...reentered, 합계: '1101' })
+  assert.equal(mismatch.outcome, 'invalid')
+  assert.deepEqual(mismatch.issues, [{ field: '합계', code: 'conflicting-values' }])
+  assert.equal(await findDocument(cell, id), undefined)
+
+  const result = await confirmDraft(cell, id, actor, draft.version, selected, selected, {}, reentered)
+  assert.equal(result.outcome, 'confirmed')
+  const saved = await findDocument(cell, id)
+  assert.ok(validReview(saved?.review, values))
+  assert.deepEqual(saved.review.fields.합계.evidence.map(item => item.source.kind), ['person', 'calculation'])
+  const incomplete = structuredClone(saved.review)
+  delete incomplete.fields['항목.0.품목']
+  assert.equal(validReview(incomplete, values), false)
+  const ordinaryCheck = structuredClone(saved.review)
+  ordinaryCheck.fields.합계.evidence[0].source.position = '합계'
+  assert.equal(validReview(ordinaryCheck, values), false)
+})
+
 test('R5 stale version and confusable candidate stay pending; only changed values require new confirmation', async () => {
   const { cell } = await isolatedCell()
   const wrong = { ...quote, 거래처: '0saka' }
