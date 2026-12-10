@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Kata · Connect an estimate and invoice</title>
+  <link rel="stylesheet" href="../feature-demo.css">
+  <script src="../explainer/assets/gsap.min.js"></script>
+</head>
+<body>
+<main class="stage" data-composition-id="kata-connect" data-start="0" data-duration="24"
+  data-width="1920" data-height="1080" data-fps="30">
+  <section id="connect-0" class="scene clip" data-start="0" data-duration="6" data-track-index="0">
+    <p class="kicker">Connect an estimate and invoice</p>
+    <h1>Open a confirmed estimate.</h1>
+    <div class="window"><div class="bar"><strong>KATA</strong><span>Estimate / Poster print</span></div><div class="body"><p class="line pass" data-reveal="0.25">Approved · confirmed</p><div class="line "><span>Print run</span><span>5 × ¥12,000</span></div><div class="line "><span>Consumption tax</span><span>¥6,000</span></div><div class="line "><span>Total</span><span>¥66,000</span></div></div></div>
+  </section>
+  <section id="connect-6" class="scene clip" data-start="6" data-duration="6" data-track-index="0">
+    <p class="kicker">Connect an estimate and invoice</p>
+    <h1>Choose the source estimate.</h1>
+    <div class="window"><div class="bar"><strong>KATA</strong><span>Composer / Invoice draft</span></div><div class="body"><h2>Poster print invoice</h2><div class="line " data-reveal="0.5"><span>Source estimate</span><span><span class="chip active">Poster print</span></span></div><div class="line " data-reveal="1.2"><span>Document reference</span><span>Estimate · Poster print</span></div><div class="actions"><span></span><span class="chip primary">Use as source estimate</span></div></div></div>
+  </section>
+  <section id="connect-12" class="scene clip" data-start="12" data-duration="5" data-track-index="0">
+    <p class="kicker">Connect an estimate and invoice</p>
+    <h1>Check the linked amounts.</h1>
+    <div class="window"><div class="bar"><strong>KATA</strong><span>Invoice draft / Poster print</span></div><div class="body"><div class="line "><span>Source estimate</span><span><span class="ref">Poster print ↗</span></span></div><div class="line " data-reveal="0.45"><span>Print run</span><span>5 × ¥12,000</span></div><div class="line " data-reveal="0.75"><span>Consumption tax</span><span>¥6,000</span></div><div class="line " data-reveal="1.05"><span>Total</span><span>¥66,000</span></div> <p class="muted">Review the values before confirming.</p></div></div>
+  </section>
+  <section id="connect-17" class="scene clip" data-start="17" data-duration="7" data-track-index="0">
+    <p class="kicker">Connect an estimate and invoice</p>
+    <h1>Review an agent’s draft.</h1>
+    <div class="window"><div class="bar"><strong>KATA</strong><span>Personal cell / Draft inbox</span></div><div class="body"><div class="line " data-reveal="0.25"><span>MCP agent</span><span>Submitted a draft</span></div><table><thead><tr><th scope="col">Document</th><th scope="col">Type</th><th scope="col">Status</th></tr></thead><tbody><tr><td>Prepare the delivery</td><td>Work order</td><td><span class="chip active">Pending</span></td></tr></tbody></table><p class="line ask" data-reveal="1.35">Waiting for human confirmation</p></div></div>
+  </section>
+</main>
+<script src="../feature-demo.js"></script>
+<script>window.__timelines = { "kata-connect": makeDemoTimeline(document.querySelector(".stage")) };</script>
+</body>
+</html>

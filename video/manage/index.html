@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Kata · Manage your documents</title>
+  <link rel="stylesheet" href="../feature-demo.css">
+  <script src="../explainer/assets/gsap.min.js"></script>
+</head>
+<body>
+<main class="stage" data-composition-id="kata-manage" data-start="0" data-duration="24"
+  data-width="1920" data-height="1080" data-fps="30">
+  <section id="manage-0" class="scene clip" data-start="0" data-duration="6" data-track-index="0">
+    <p class="kicker">Manage your documents</p>
+    <h1>Open the draft inbox.</h1>
+    <div class="window"><div class="bar"><strong>KATA</strong><span>Personal cell / Draft inbox</span></div><div class="body"><h2>Pending drafts</h2><table><thead><tr><th scope="col">Document</th><th scope="col">Type</th><th scope="col">Source</th></tr></thead><tbody><tr><td><span class="chip active">Check the print proof</span></td><td>Work order</td><td>MCP agent</td></tr><tr><td>Book a meeting room</td><td>Work order</td><td>MCP agent</td></tr></tbody></table></div></div>
+  </section>
+  <section id="manage-6" class="scene clip" data-start="6" data-duration="6" data-track-index="0">
+    <p class="kicker">Manage your documents</p>
+    <h1>Review the proposed values.</h1>
+    <div class="window"><div class="bar"><strong>KATA</strong><span>Draft inbox / Check the print proof</span></div><div class="body"><div class="line " data-reveal="0.25"><span>Assignee</span><span>Mina</span></div><div class="line " data-reveal="0.55"><span>Due date</span><span>2026-12-16</span></div><div class="line " data-reveal="0.85"><span>Tasks</span><span>Compare pages · Check margins</span></div><div class="actions"><span>Reviewed in the draft inbox</span><span class="chip primary">Confirm reviewed values</span></div></div></div>
+  </section>
+  <section id="manage-12" class="scene clip" data-start="12" data-duration="5" data-track-index="0">
+    <p class="kicker">Manage your documents</p>
+    <h1>Confirm it in your cell.</h1>
+    <div class="window"><div class="bar"><strong>KATA</strong><span>Personal cell / Recent</span></div><div class="body"><p class="line pass" data-reveal="0.2">Work order confirmed</p><div class="line "><span>Check the print proof</span><span>Waiting</span></div><div class="actions"><span></span><span class="chip active">Open document</span></div></div></div>
+  </section>
+  <section id="manage-17" class="scene clip" data-start="17" data-duration="7" data-track-index="0">
+    <p class="kicker">Manage your documents</p>
+    <h1>Open the revision history.</h1>
+    <div class="window"><div class="bar"><strong>KATA</strong><span>Check the print proof / Revision history</span></div><div class="body"><table><thead><tr><th scope="col">Revision</th><th scope="col">Changed by</th><th scope="col">Status</th></tr></thead><tbody><tr><td>2 · Current</td><td>Mina</td><td>In progress</td></tr><tr><td>1 · Original</td><td>Mina</td><td>Waiting</td></tr></tbody></table><div class="line pass" data-reveal="1.0"><span>Selected revision</span><span>2 · Waiting → In progress</span></div></div></div>
+  </section>
+</main>
+<script src="../feature-demo.js"></script>
+<script>window.__timelines = { "kata-manage": makeDemoTimeline(document.querySelector(".stage")) };</script>
+</body>
+</html>

@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Kata · Add a document type</title>
+  <link rel="stylesheet" href="../feature-demo.css">
+  <script src="../explainer/assets/gsap.min.js"></script>
+</head>
+<body>
+<main class="stage" data-composition-id="kata-type" data-start="0" data-duration="24"
+  data-width="1920" data-height="1080" data-fps="30">
+  <section id="type-0" class="scene clip" data-start="0" data-duration="6" data-track-index="0">
+    <p class="kicker">Add a document type</p>
+    <h1>Start with an example.</h1>
+    <div class="window"><div class="bar"><strong>KATA</strong><span>Types / Create type</span></div><div class="body"><div class="field"><span>Type name</span><span>Supply log</span></div><h2>Example document</h2><div class="input tall" lang="ko" data-type="품목: 종이
+금액: 1200엔
+메모: 금요일 주문"></div><div class="actions"><span></span><span class="chip primary">Suggest fields</span></div></div></div>
+  </section>
+  <section id="type-6" class="scene clip" data-start="6" data-duration="6" data-track-index="0">
+    <p class="kicker">Add a document type</p>
+    <h1>Review the suggested fields.</h1>
+    <div class="window"><div class="bar"><strong>KATA</strong><span>Types / Content field suggestions</span></div><div class="body"><table><thead><tr><th scope="col">Field</th><th scope="col">Source excerpt</th><th scope="col">Kind</th><th scope="col">Decision</th></tr></thead><tbody><tr><td>Item</td><td>품목: 종이</td><td>Short text</td><td><span class="chip active">Keep</span></td></tr><tr><td>Amount</td><td>금액: 1200엔</td><td>Number</td><td><span class="chip active">Keep</span></td></tr><tr><td>Note</td><td>메모: 금요일 주문</td><td>Text</td><td><span class="chip ">Exclude</span></td></tr></tbody></table><p class="line pass" data-reveal="2.0">2 kept · 1 excluded</p></div></div>
+  </section>
+  <section id="type-12" class="scene clip" data-start="12" data-duration="5" data-track-index="0">
+    <p class="kicker">Add a document type</p>
+    <h1>Save the type.</h1>
+    <div class="window"><div class="bar"><strong>KATA</strong><span>Types / Supply log</span></div><div class="body"><div class="line "><span>Item</span><span>Short text · Required</span></div><div class="line "><span>Amount</span><span>Number · Required</span></div><div class="actions"><span></span><span class="chip primary">Save type</span></div><p class="line pass" data-reveal="1.0">Supply log saved</p></div></div>
+  </section>
+  <section id="type-17" class="scene clip" data-start="17" data-duration="7" data-track-index="0">
+    <p class="kicker">Add a document type</p>
+    <h1>Write a supply log.</h1>
+    <div class="window"><div class="bar"><strong>KATA</strong><span>Supply log / New document</span></div><div class="body"><div class="line " data-reveal="0.25"><span>Title</span><span>Paper refill</span></div><div class="line " data-reveal="0.65"><span>Item</span><span>Paper</span></div><div class="line " data-reveal="1.05"><span>Amount</span><span>1200</span></div><div class="actions"><span></span><span class="chip primary">Save document</span></div><p class="line pass" data-reveal="2.1">Document saved</p></div></div>
+  </section>
+</main>
+<script src="../feature-demo.js"></script>
+<script>window.__timelines = { "kata-type": makeDemoTimeline(document.querySelector(".stage")) };</script>
+</body>
+</html>

@@ -4,11 +4,19 @@ import { Tabs } from 'radix-ui'
 import { ruleBasedCodec } from '../../src/core/codec'
 import { validate, workOrderSchema, type Candidates } from '../../src/core/validator'
 import { firstExample, secondExample } from '../../src/core/work-order-examples'
-import { faq, fieldLabels, labels, locales, plans, text, type Locale } from './copy'
+import { cellTables, workflows, faq, fieldLabels, labels, locales, plans, text, type Locale } from './copy'
 import { articles, docPath, groups, tradeFieldLabels } from './docs'
 import { examples, tradeClient, tradeDocuments, tradeItems, tradeName, tradeSource, tradeTotal } from './showcase'
 import explainerPoster from './assets/explainer-fields.png?url'
 import explainerVideo from './assets/kata-explainer.mp4?url'
+import typeVideo from './assets/kata-type.mp4?url'
+import typePoster from './assets/kata-type.png?url'
+import manageVideo from './assets/kata-manage.mp4?url'
+import managePoster from './assets/kata-manage.png?url'
+import useVideo from './assets/kata-use.mp4?url'
+import usePoster from './assets/kata-use.png?url'
+import connectVideo from './assets/kata-connect.mp4?url'
+import connectPoster from './assets/kata-connect.png?url'
 
 const appUrl = 'https://kata-13u.pages.dev'
 type Theme = 'system' | 'light' | 'dark'
@@ -258,6 +266,46 @@ function PlanCards({ t }: { t: Translator }) {
   </div>)}</div>
 }
 
+const workflowMedia = {
+  type: [typeVideo, typePoster], manage: [manageVideo, managePoster],
+  use: [useVideo, usePoster], connect: [connectVideo, connectPoster],
+} as const
+
+function WorkflowSections({ t }: { t: Translator }) {
+  return <>
+    {workflows.map(workflow => {
+      const [video, poster] = workflowMedia[workflow.id]
+      const id = 'workflow-' + workflow.id
+      return <section className="section wrap workflow" key={id} aria-labelledby={id}>
+        <div className="workflow-copy">
+          <h2 id={id}>{t(workflow.title)}</h2>
+          <p id={id + '-summary'}>{t(workflow.summary)}</p>
+          <p>{t(workflow.note)}</p>
+          <a className="inline-link" href={docPath(workflow.guide)}>{t(labels.readDocs)} <ArrowRight aria-hidden="true" /></a>
+        </div>
+        <video controls playsInline preload="none" {...{ loading: 'lazy' }} src={video} poster={poster} width={1920} height={1080}
+          aria-labelledby={id} aria-describedby={id + '-summary'} />
+      </section>
+    })}
+    <section className="section band" aria-labelledby="cell-tables-title">
+      <div className="wrap">
+        <h2 id="cell-tables-title">{t(cellTables.title)}</h2>
+        <p>{t(cellTables.body)}</p>
+        <div className="cell-tables">
+          {cellTables.examples.map(table => <table key={t(table.name)}>
+            <caption>{t(table.name)}</caption>
+            <thead><tr>{table.columns.map(column => <th scope="col" key={t(column)}>{t(column)}</th>)}</tr></thead>
+            <tbody>{table.rows.map(([title, ...cells]) => <tr key={t(title)}>
+              <th scope="row">{t(title)}</th>{cells.map(cell => <td key={t(cell)}>{t(cell)}</td>)}
+            </tr>)}</tbody>
+          </table>)}
+        </div>
+        <p className="muted small">{t(cellTables.storage)}</p>
+      </div>
+    </section>
+  </>
+}
+
 function Landing({ t }: { t: Translator }) {
   return <>
     <section className="wrap hero">
@@ -280,6 +328,7 @@ function Landing({ t }: { t: Translator }) {
       <video controls playsInline preload="none" src={explainerVideo} poster={explainerPoster}
         width={1920} height={1080} aria-labelledby="explainer-title" aria-describedby="explainer-description" />
     </section>
+    <WorkflowSections t={t} />
     <section className="section band">
       <div className="wrap"><h2>{t(labels.rules)}</h2>
         <ul className="checks">{[labels.ruleOne, labels.ruleTwo, labels.ruleThree].map(rule =>
@@ -331,16 +380,17 @@ function Docs({ t, path }: { t: Translator; path: string }) {
     <article className="doc-body">
       <h1>{t(article.title)}</h1>
       {article.paragraphs.map(paragraph => <p key={t(paragraph)}>{t(paragraph)}</p>)}
+      {article.steps && <ol>{article.steps.map(step => <li key={t(step)}>{t(step)}</li>)}</ol>}
       {article.typeGuide && <>
         <h2>{t(labels.requiredFields)}</h2>
         <ul>{article.typeGuide.schema.fields.filter(field => field.required).map(field =>
-          <li key={field.name}>{t(tradeFieldLabels[field.name])}</li>)}</ul>
+          <li key={field.name}>{t(tradeFieldLabels[field.name] ?? fieldLabels[field.name])}</li>)}</ul>
         <h2>{t(labels.exampleInput)}</h2>
         <div className="panel guide-example" lang="ko"><p>{article.typeGuide.example}</p></div>
         <h2>{t(labels.pitfalls)}</h2>
         {article.typeGuide.pitfalls.map(paragraph => <p key={t(paragraph)}>{t(paragraph)}</p>)}
       </>}
-      {(!article.slug || article.slug === 'work-order') && <div className="panel guide-example" lang="ko">
+      {!article.slug && <div className="panel guide-example" lang="ko">
         <p>{firstExample}</p>
         {!article.slug && <p>{secondExample}</p>}
       </div>}

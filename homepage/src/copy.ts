@@ -104,3 +104,54 @@ export const fieldLabels: Record<string, Localized> = {
   상태: ['Status', '상태', '状態'], 할일: ['Tasks', '할 일', '作業'], 금지: ['Restrictions', '금지', '禁止事項'],
   참조문서: ['Reference', '참조 문서', '参照文書'], 메모: ['Note', '메모', 'メモ'],
 }
+
+export const workflows = [
+  {
+    id: 'type', guide: 'create-a-type',
+    title: ['Add a document type', '타입 넣기', '文書の型を追加する'],
+    summary: ['Give Kata a definition or a sample document. Review the suggested fields and their source phrases, keep or exclude each field, and choose which fields are required. Save the type and use it to write a document.', '정의 문장이나 예시 문서를 넣으세요. 원문 근거가 있는 칸 후보를 보고, 칸마다 수락·제외와 필수 여부를 정합니다. 저장한 타입으로 바로 문서를 쓸 수 있습니다.', '定義文や見本文書を入力します。根拠となる原文と項目候補を見ながら、採用・除外と必須かどうかを決めます。保存した型で文書を作成できます。'],
+    note: ['Create a type in the app without writing JSON. To use an existing template pack, open Settings → Document library pack in an active account cell, preview the pack, then apply it.', '타입을 직접 만들 때 JSON을 쓸 필요가 없습니다. 기존 템플릿 팩은 계정 셀을 시작한 뒤 설정 → 문서 라이브러리 팩에서 미리 보고 적용하세요.', '型を作るときにJSONを書く必要はありません。既存のテンプレートパックはアカウントのセルを開始し、設定の「文書ライブラリパック」で確認してから適用します。'],
+  },
+  {
+    id: 'manage', guide: 'manage-documents',
+    title: ['Manage your documents', '문서 관리하기', '文書を管理する'],
+    summary: ['Your cell holds your documents. Open the draft inbox to review a proposed document and its evidence. A person confirms it. Open a saved document to see its revision history.', '셀은 내 문서가 모이는 공간입니다. 초안함에서 제안된 문서와 근거를 검토하고 사람이 확정합니다. 저장한 문서를 열면 개정 이력을 볼 수 있습니다.', 'セルは自分の文書を保管する場所です。下書き一覧で文書と根拠を確認し、人が確定します。保存した文書を開くと改訂履歴を見られます。'],
+    note: ['Guest documents stay in this browser on this device. Start a personal cloud cell to sync across signed-in devices.', '게스트 문서는 이 기기의 브라우저에 머뭅니다. 로그인한 기기끼리 동기화하려면 개인 클라우드 셀을 시작하세요.', 'ゲスト文書はこの端末のブラウザーに保存されます。ログイン済みの端末間で同期するには個人クラウドセルを開始します。'],
+  },
+  {
+    id: 'use', guide: 'input',
+    title: ['Write and find documents', '문서 쓰고 찾기', '文書を作成して探す'],
+    summary: ['Use 담당 (assignee), 기한 (due date), and 할일 (tasks) in a work order. Answer any clarification, then switch between document and data views.', '작업지시에 담당·기한·할일 라벨을 쓰세요. 카타가 되묻는 값을 채운 뒤 문서 보기와 데이터 보기를 오갈 수 있습니다.', '作業指示に担当者の담당、期限の기한、作業の할일を使います。聞き返された値を入力したら、文書ビューとデータビューを切り替えられます。'],
+    note: ['Search with words and field conditions. The results show totals for eligible trade documents.', '검색어와 칸 조건으로 문서를 찾으세요. 집계 대상인 거래 문서는 검색 결과에 합계가 표시됩니다.', 'キーワードと項目条件で文書を探せます。集計対象の取引文書は検索結果に合計が表示されます。'],
+  },
+  {
+    id: 'connect', guide: 'references',
+    title: ['Connect documents and tools', '문서와 도구 연결하기', '文書とツールをつなぐ'],
+    summary: ['Select a confirmed estimate as an invoice’s source. The invoice keeps the reference and brings in its items. An MCP agent can submit a draft for someone to review in the inbox.', '확정 견적서를 청구서의 근거견적으로 선택하세요. 청구서가 참조를 남기고 항목을 가져옵니다. MCP 에이전트는 초안을 보내고, 초안함에서 사람이 검토합니다.', '確定済みの見積書を請求書の根拠に選びます。請求書に参照が残り、明細が引き継がれます。MCPエージェントが提出した下書きは人が確認します。'],
+    note: ['An XLSX plug-in uses a codec to turn spreadsheet observations into a draft. Review the values in Kata before confirming them.', 'XLSX 플러그인은 코덱으로 스프레드시트 관측값을 초안으로 바꿉니다. 카타에서 값을 대조한 뒤 확정하세요.', 'XLSXプラグインはコーデックで表計算ファイルの観測値を下書きに変換します。Kataで値を照合してから確定します。'],
+  },
+] as const
+
+export const cellTables = {
+  title: ['Tables in your cell', '셀 안의 테이블', 'セル内のテーブル'],
+  body: ['Each type has a table view. Each document is a row, and the type determines the columns. A cell can hold tables with different columns. There is no fixed number of type tables.', '타입 하나를 표 하나로 봅니다. 문서 하나가 한 행이고, 열 구성은 타입마다 다릅니다. 한 셀에 서로 다른 표를 여러 개 둘 수 있고, 타입 표 개수에 별도 상한을 두지 않습니다.', '型ごとに表があり、文書1件が1行です。列の構成は型によって違います。一つのセルに異なる表を複数置け、型の表の数に固定の上限はありません。'],
+  storage: ['These are views of the cell’s stored documents. Adding a type adds a definition to the cell.', '이 표는 셀에 저장된 문서를 타입별로 본 모습입니다. 타입을 추가하면 셀에 정의가 하나 더 저장됩니다.', 'この表はセルに保存された文書を型別に表示したものです。型を追加すると、セルに定義が一つ保存されます。'],
+  examples: [
+    {
+      name: ['Work orders', '작업지시', '作業指示'],
+      columns: [['Title', '제목', '件名'], ['Assignee', '담당', '担当者'], ['Due date', '기한', '期限']],
+      rows: [
+        [['Book the kickoff room', '킥오프 회의실 예약', 'キックオフ会議室予約'], ['Mina', '미나', 'ミナ'], ['12/15', '12/15', '12/15']],
+        [['Send the print proof', '인쇄 교정본 보내기', '印刷校正を送付'], ['Kai', '카이', 'カイ'], ['12/16', '12/16', '12/16']],
+      ],
+    },
+    {
+      name: ['Estimates', '견적서', '見積書'],
+      columns: [['Title', '건명', '件名'], ['Client', '거래처', '取引先'], ['Valid until', '유효기한', '有効期限']],
+      rows: [
+        [['Poster print', '포스터 인쇄', 'ポスター印刷'], ['Studio North', '스튜디오 노스', 'スタジオノース'], ['12/20', '12/20', '12/20']],
+        [['Site update', '사이트 개편', 'サイト更新'], ['Paper Press', '페이퍼 프레스', 'ペーパープレス'], ['12/22', '12/22', '12/22']],
+      ],
+    },
+  ],
+} as const

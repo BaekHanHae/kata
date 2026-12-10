@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Kata · Write and check a work order</title>
+  <link rel="stylesheet" href="../feature-demo.css">
+  <script src="../explainer/assets/gsap.min.js"></script>
+</head>
+<body>
+<main class="stage" data-composition-id="kata-use" data-start="0" data-duration="24"
+  data-width="1920" data-height="1080" data-fps="30">
+  <section id="use-0" class="scene clip" data-start="0" data-duration="6" data-track-index="0">
+    <p class="kicker">Write and check a work order</p>
+    <h1>Write one work order.</h1>
+    <div class="window"><div class="bar"><strong>KATA</strong><span>Composer / Work order</span></div><div class="body"><h2>Prepare the kickoff</h2><div class="input tall" lang="ko" data-type="킥오프 준비.
+기한은 2026-12-15, 할일: 회의실 예약, 안건 모으기"></div><div class="actions"><span></span><span class="chip primary">Send</span></div></div></div>
+  </section>
+  <section id="use-6" class="scene clip" data-start="6" data-duration="6" data-track-index="0">
+    <p class="kicker">Write and check a work order</p>
+    <h1>Answer the missing field.</h1>
+    <div class="window"><div class="bar"><strong>KATA</strong><span>Prepare the kickoff / Clarification</span></div><div class="body"><div class="line " data-reveal="0.3"><span>기한 · Due date</span><span>2026-12-15</span></div><div class="line " data-reveal="0.7"><span>할일 · Tasks</span><span>Book a room · Collect agenda items</span></div><div class="line ask" data-reveal="1.25"><span>담당 · Assignee</span><span>Who should do this?</span></div><div class="line " data-reveal="2.45"><span>Answer</span><span><span class="chip active">Mina</span></span></div></div></div>
+  </section>
+  <section id="use-12" class="scene clip" data-start="12" data-duration="5" data-track-index="0">
+    <p class="kicker">Write and check a work order</p>
+    <h1>Read the saved work order.</h1>
+    <div class="window"><div class="bar"><strong>KATA</strong><span>Prepare the kickoff / Work order</span></div><div class="body"><div class="actions"><span class="chip active">Document view</span><span class="chip ">Data view</span></div><p class="line pass" data-reveal="0.3">Check passed</p><p class="panel">Mina, book a room and collect agenda items for the kickoff by December 15.</p></div></div>
+  </section>
+  <section id="use-17" class="scene clip" data-start="17" data-duration="7" data-track-index="0">
+    <p class="kicker">Write and check a work order</p>
+    <h1>Switch to data view.</h1>
+    <div class="window"><div class="bar"><strong>KATA</strong><span>Prepare the kickoff / Work order</span></div><div class="body"><div class="actions"><span class="chip ">Document view</span><span class="chip active">Data view</span></div><table><thead><tr><th scope="col">Field</th><th scope="col">Value</th></tr></thead><tbody><tr><td>Assignee</td><td>Mina</td></tr><tr><td>Due date</td><td>2026-12-15</td></tr><tr><td>Tasks</td><td>Book a room · Collect agenda items</td></tr><tr><td>Status</td><td>Waiting</td></tr></tbody></table></div></div>
+  </section>
+</main>
+<script src="../feature-demo.js"></script>
+<script>window.__timelines = { "kata-use": makeDemoTimeline(document.querySelector(".stage")) };</script>
+</body>
+</html>
