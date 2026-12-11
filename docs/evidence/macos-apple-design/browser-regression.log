@@ -1,0 +1,14 @@
+chromium 158.0.8127.108
+PASS scope, default and compact pixel comparisons, narrow toolbar, drawer and inert sidebar
+PASS guest draft, confirmation, save, data view, search, pin after reload, board, map, inbox http://127.0.0.1:4518
+PASS guest draft, confirmation, save, data view, search, pin after reload, board, map, inbox http://127.0.0.1:4519
+webkit 27.2
+PASS scope, default and compact pixel comparisons, narrow toolbar, drawer and inert sidebar
+PASS guest draft, confirmation, save, data view, search, pin after reload, board, map, inbox http://127.0.0.1:4518
+PASS guest draft, confirmation, save, data view, search, pin after reload, board, map, inbox http://127.0.0.1:4519
+PASS identical PNG chromium control default
+PASS identical PNG chromium legacy-390 compact-390
+PASS identical PNG chromium legacy-860 compact-860
+PASS identical PNG webkit control default
+PASS identical PNG webkit legacy-390 compact-390
+PASS identical PNG webkit legacy-860 compact-860

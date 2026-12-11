@@ -1,0 +1,22 @@
+before
+dist/assets/index-CtYaz5oY.css                    54.04 kB │ gzip:  11.80 kB
+dist/assets/index-67yd4dTD.js                    640.29 kB │ gzip: 208.95 kB
+(!) Some chunks are larger than 500 kB after minification. Consider:
+✓ built in 1.05s
+# tests 81
+# pass 81
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+after
+dist/assets/index-DA2urqWf.css                    55.33 kB │ gzip:  12.03 kB
+dist/assets/index-CrQllI8c.js                    641.05 kB │ gzip: 209.25 kB
+(!) Some chunks are larger than 500 kB after minification. Consider:
+✓ built in 1.02s
+# tests 81
+# pass 81
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0

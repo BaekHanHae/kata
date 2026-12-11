@@ -1,0 +1,64 @@
+{
+  "chrome": {
+    "version": "158.0.8127.108",
+    "views": {
+      "light": {
+        "platform": "MacIntel",
+        "mode": "macos",
+        "sidebar": 232,
+        "header": 57,
+        "conversationHeight": 668.3125,
+        "conversationWidth": 1048,
+        "cardSize": [
+          860,
+          549.75
+        ],
+        "horizontalOverflow": 0
+      },
+      "dark": {
+        "platform": "MacIntel",
+        "mode": "macos",
+        "sidebar": 232,
+        "header": 57,
+        "conversationHeight": 668.3125,
+        "conversationWidth": 1048,
+        "cardSize": [
+          860,
+          549.75
+        ],
+        "horizontalOverflow": 0
+      }
+    }
+  },
+  "webkit": {
+    "version": "27.2",
+    "views": {
+      "light": {
+        "platform": "MacIntel",
+        "mode": "macos",
+        "sidebar": 232,
+        "header": 57,
+        "conversationHeight": 668.3125,
+        "conversationWidth": 1048,
+        "cardSize": [
+          860,
+          550.0625
+        ],
+        "horizontalOverflow": 0
+      },
+      "dark": {
+        "platform": "MacIntel",
+        "mode": "macos",
+        "sidebar": 232,
+        "header": 57,
+        "conversationHeight": 668.3125,
+        "conversationWidth": 1048,
+        "cardSize": [
+          860,
+          550.0625
+        ],
+        "horizontalOverflow": 0
+      }
+    }
+  }
+}
