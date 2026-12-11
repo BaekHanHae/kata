@@ -1,6 +1,6 @@
 import { SavedTradeSources, TradeReviewForm } from './components/trade-review'
 import { calculatedTax, tradeType, usableTrade, type EvidenceBook } from './core/trade-review'
-import { ArrowUp, BookOpen, Braces, Calculator, ClipboardList, FileCheck, FileText, Link, Menu, Mic, Pin, Plus, Receipt, Search, Settings, X } from 'lucide-react'
+import { ArrowUp, BookOpen, Braces, Calculator, ClipboardList, FileCheck, FileText, Link, Menu, Mic, PanelLeft, Pin, Plus, Receipt, Search, Settings, X } from 'lucide-react'
 import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { AccountChip, AccountSettings, AuthForm, accountLabels } from './components/account'
@@ -60,7 +60,7 @@ function draftFields({ fields, estimate, draftType }: DraftMessage): Candidates 
 
 const copy = {
   en: {
-    menu: 'Menu', close: 'Close menu', newDocument: 'New document', pinned: 'Pinned', noPins: 'Pin documents from the launcher.',
+    menu: 'Menu', sidebar: 'Sidebar', close: 'Close menu', newDocument: 'New document', pinned: 'Pinned', noPins: 'Pin documents from the launcher.',
     workOrder: 'Work order', estimate: 'Estimate', invoice: 'Invoice', approval: 'Approval', settings: 'Settings',
     projectOverview: 'Project overview', seedInvalid: 'Project overview failed validation and was skipped.',
     expired: 'Validity period expired', computedValue: 'Calculated value',
@@ -76,7 +76,7 @@ const copy = {
     empty: 'Start with one concise instruction.', unrecognized: 'I can turn this into a document. Choose a type to continue.',
   },
   ko: {
-    menu: '메뉴', close: '메뉴 닫기', newDocument: '새 문서', pinned: '핀 고정', noPins: '실행창에서 문서를 고정하세요.',
+    menu: '메뉴', sidebar: '사이드바', close: '메뉴 닫기', newDocument: '새 문서', pinned: '핀 고정', noPins: '실행창에서 문서를 고정하세요.',
     workOrder: '작업지시', estimate: '견적서', invoice: '청구서', approval: '결재', settings: '설정',
     projectOverview: '프로젝트 개요', seedInvalid: '프로젝트 개요가 검사를 통과하지 못해 저장하지 않았습니다.',
     expired: '유효기한 경과', computedValue: '계산값',
@@ -92,7 +92,7 @@ const copy = {
     empty: '간결한 지시 하나로 시작하세요.', unrecognized: '문서로 바꿀 수 있습니다. 계속할 타입을 고르세요.',
   },
   ja: {
-    menu: 'メニュー', close: 'メニューを閉じる', newDocument: '新規文書', pinned: 'ピン留め', noPins: 'ランチャーから文書をピン留めできます。',
+    menu: 'メニュー', sidebar: 'サイドバー', close: 'メニューを閉じる', newDocument: '新規文書', pinned: 'ピン留め', noPins: 'ランチャーから文書をピン留めできます。',
     workOrder: '作業指示', estimate: '見積書', invoice: '請求書', approval: '承認', settings: '設定',
     projectOverview: 'プロジェクト概要', seedInvalid: 'プロジェクト概要の検証に失敗したため、保存されませんでした。',
     expired: '有効期限切れ', computedValue: '計算値',
@@ -252,6 +252,17 @@ function SettingsDialog({ dialogRef, locale, theme, onLocale, onTheme, t, accoun
   </dialog>
 }
 
+function macDesktopOptedIn() {
+  if (new URLSearchParams(window.location.search).get('presentation') !== 'macos') return false
+
+  const browser = navigator as Navigator & { userAgentData?: { platform?: string } }
+  const platform = browser.userAgentData?.platform
+  if (platform) return platform === 'macOS'
+
+  // iPadOS can report MacIntel in desktop browsing mode.
+  return browser.platform.startsWith('Mac') && browser.maxTouchPoints < 2
+}
+
 function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSignedIn: () => void }) {
   const accountId = session?.user.id
   const pinsKey = accountId ? `kata-document-pins:account:${accountId}` : 'kata-document-pins:guest'
@@ -264,6 +275,7 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
   const [draft, setDraft] = useState('')
   const speech = useComposerSpeech(locale, setDraft)
   const [draftType, setDraftType] = useState<DraftType>('workOrder')
+  const [macDesktop] = useState(macDesktopOptedIn)
   const [collapsed, setCollapsed] = useState(false)
   const [browse, setBrowse] = useState(false)
   const [browseType, setBrowseType] = useState(workOrderSchema.type_name)
@@ -502,16 +514,30 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
   const canBoard = currentBoardType.fields.some(field => field.type === 'status' && field.values?.length)
   const boardRecords = visibleRecords.filter(record => record.type === customDocumentType
     ? customDocumentDetails(record.fields)?.definition.key === currentBoardType.key : record.type === currentBoardType.key)
-  return <div className={collapsed ? 'app-shell sidebar-collapsed' : 'app-shell'}>
-    <aside className="desktop-sidebar"><SidebarContent {...sidebarProps} t={t} /></aside>
+  return <div className={collapsed ? 'app-shell sidebar-collapsed' : 'app-shell'}
+    data-presentation={macDesktop ? 'macos' : undefined}>
+    <aside id={macDesktop ? 'desktop-sidebar' : undefined} className="desktop-sidebar" inert={macDesktop && collapsed || undefined}>
+      <SidebarContent {...sidebarProps} t={t} />
+    </aside>
     <dialog id="mobile-navigation" className="mobile-nav" ref={navRef} aria-label={t.menu} onClick={(event) => { if (event.target === event.currentTarget) event.currentTarget.close() }}><div><Button variant="ghost" size="icon" aria-label={t.close} className="drawer-close" onClick={() => navRef.current?.close()}><X aria-hidden="true" /></Button><SidebarContent {...sidebarProps} t={t} onNavigate={() => navRef.current?.close()} /></div></dialog>
     <main className={browse ? 'chat-main is-type-board' : 'chat-main'}>
-      <header className="app-header"><div><Button variant="ghost" size="icon" aria-label={t.menu} aria-expanded={!collapsed} className="desktop-menu" onClick={() => setCollapsed((value) => !value)}><Menu aria-hidden="true" /></Button><Button variant="ghost" size="icon" aria-label={t.menu} aria-controls="mobile-navigation" className="mobile-menu" onClick={() => navRef.current?.showModal()}><Menu aria-hidden="true" /></Button><div><p>{t.workspace}</p></div></div>
+      <header className="app-header">
+        <div>
+          <Button variant="ghost" size="icon" aria-label={macDesktop ? t.sidebar : t.menu}
+            aria-controls={macDesktop ? 'desktop-sidebar' : undefined} aria-expanded={!collapsed}
+            className="desktop-menu" onClick={() => setCollapsed(value => !value)}>
+            {macDesktop ? <PanelLeft aria-hidden="true" /> : <Menu aria-hidden="true" />}
+          </Button>
+          <Button variant="ghost" size="icon" aria-label={t.menu} aria-controls="mobile-navigation"
+            className="mobile-menu" onClick={() => navRef.current?.showModal()}><Menu aria-hidden="true" /></Button>
+          <div><p>{t.workspace}</p></div>
+        </div>
         <div>
           {!accountId && <DraftInbox locale={locale} onConfirm={() => { void listVisibleDocuments().then(setRecent) }} />}
           <Button type="button" variant="outline" aria-label={t.launcher} aria-haspopup="dialog"
             aria-controls="document-search" aria-keyshortcuts="Meta+K Control+K" onClick={openSearch}>
             <Search aria-hidden="true" /><span>{t.launcher}</span>
+            {macDesktop && <kbd className="mac-launcher-shortcut" aria-hidden="true">⌘K</kbd>}
           </Button>
         </div>
       </header>

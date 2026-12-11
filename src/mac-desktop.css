@@ -1,0 +1,64 @@
+/* The URL opt-in and the Mac check set this attribute on the workspace. */
+.mac-launcher-shortcut { display: none; }
+
+@media (width > 860px) {
+  .app-shell[data-presentation="macos"] {
+    --mac-sidebar-width: 232px;
+    grid-template-columns: var(--mac-sidebar-width) minmax(0, 1fr);
+  }
+
+  .app-shell[data-presentation="macos"].sidebar-collapsed {
+    grid-template-columns: 0 minmax(0, 1fr);
+  }
+
+  [data-presentation="macos"] .desktop-sidebar .sidebar-inner {
+    width: var(--mac-sidebar-width);
+    padding: 18px 12px 14px;
+  }
+
+  [data-presentation="macos"] .desktop-sidebar .sidebar-brand {
+    padding-block: 4px 20px;
+  }
+
+  [data-presentation="macos"] .desktop-sidebar nav {
+    margin-block-start: 16px;
+    scrollbar-gutter: stable;
+  }
+
+  [data-presentation="macos"] .app-header {
+    min-height: 56px;
+    padding: 6px 16px;
+    background: var(--background);
+  }
+
+  [data-presentation="macos"] .app-header > div {
+    gap: 8px;
+  }
+
+  [data-presentation="macos"] .app-header button:focus-visible {
+    outline-offset: 2px;
+  }
+
+  [data-presentation="macos"] .desktop-menu {
+    border-color: transparent;
+  }
+
+  [data-presentation="macos"] .desktop-menu[aria-expanded="true"] {
+    background: var(--accent);
+    color: var(--accent-foreground);
+  }
+
+  [data-presentation="macos"] .desktop-menu[aria-expanded="true"]:hover {
+    border-color: var(--ring);
+  }
+
+  [data-presentation="macos"] .mac-launcher-shortcut {
+    display: inline-block;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding-inline: 5px;
+    color: var(--muted-foreground);
+    font: 500 0.8125rem/1.5 var(--font-sans);
+    white-space: nowrap;
+  }
+}

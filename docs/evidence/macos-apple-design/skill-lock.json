@@ -1,0 +1,8 @@
+{
+  "repository": "https://github.com/dickwu/apple-design-skill.git",
+  "commit": "244c4464ceac61de5aedbf5e406fe4734bade999",
+  "path": "plugin/skills/apple-design",
+  "gitTree": "a625305f47a7453a6e42f6345f6e82d0404adb11",
+  "installPath": ".agents/skills/apple-design",
+  "license": "MIT"
+}
