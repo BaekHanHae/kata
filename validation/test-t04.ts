@@ -1,3 +1,4 @@
+import { onRequest as logApi } from '../functions/api/_middleware'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { LookupValue } from '../src/components/document-lookups'
@@ -88,7 +89,7 @@ async function isolatedCell(provision = false) {
         const rows = (raw as unknown as { sql: string; params: string[] }[]).map(({ sql, params }) => {
           if (fail && /INSERT INTO .*_relations/.test(sql)) { fail = false; throw new Error('fixture interruption') }
           const statement = db.prepare(sql)
-          if (/^\s*SELECT\b|\bRETURNING\b/i.test(sql)) return { success: true, results: statement.all(...params) }
+          if (statement.columns().length) return { success: true, results: statement.all(...params) }
           return { success: true, meta: { changes: Number(statement.run(...params).changes) } }
         })
         db.exec('COMMIT')
@@ -1014,4 +1015,24 @@ test('LOOKUP 1 and 3: a custom lookup follows a typed in-cell reference and dete
   assert.equal((await pushDocuments(cell, [revised]))[0].status, 'inserted')
   assert.deepEqual((await readDocumentLookups(cell, record.id))[record.id], { 대상이름: { state: 'missing' } })
   db.close()
+})
+
+test('board lookup reads more than one previous target batch with a single D1 statement', async t => {
+  const { cell, db } = await isolatedCell(true)
+  t.after(() => db.close())
+  const insert = db.prepare(`INSERT INTO ${cell.table('documents')} VALUES (?, ?, ?, ?, ?, ?)`)
+  for (let index = 0; index < 100; index++) {
+    insert.run('q-' + index, '견적서', 2, JSON.stringify({ ...quote, 거래처: 'fixture-' + index }), time, time)
+    insert.run('i-' + index, '청구서', 3, JSON.stringify(invoice('q-' + index)), time, time)
+  }
+  insert.run('shared-invoice', '청구서', 3, JSON.stringify(invoice('q-0')), time, time)
+  const spy = t.mock.method(console, 'log', () => {})
+  const response = await logApi({ request: new Request('https://fixture.invalid/api/documents?lookup=*'),
+    next: async () => Response.json(await readDocumentLookups(cell)) })
+  const result = await response.json()
+  assert.equal(Object.keys(result).length, 101)
+  assert.deepEqual(result['i-99'].견적거래처, { state: 'value', value: 'fixture-99' })
+  assert.deepEqual(result['shared-invoice'], result['i-0'])
+  assert.equal(spy.mock.calls.length, 1)
+  assert.equal(JSON.parse(spy.mock.calls[0].arguments[0] as string).db_query_count, 1)
 })

@@ -36,7 +36,7 @@ async function isolatedCell(t: TestContext) {
       try {
         const result = (raw as unknown as { sql: string; params: string[] }[]).map(({ sql, params }) => {
           const statement = db.prepare(sql)
-          if (/^\s*SELECT\b|\bRETURNING\b/i.test(sql)) return { success: true, results: statement.all(...params) }
+          if (statement.columns().length) return { success: true, results: statement.all(...params) }
           return { success: true, meta: { changes: Number(statement.run(...params).changes) } }
         })
         db.exec('COMMIT')

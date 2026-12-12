@@ -1,3 +1,4 @@
+import { observedAccountsDb } from './accounts-d1'
 import { documentExchange, type ExchangeAuthority, type ExchangeState } from '../src/core/document-exchange'
 import { generateStoredTransferKey, openStoredTransferKey, openExchangeRecovery, protectExchangeRecovery, type PublicTransferKey, type StoredTransferKey } from '../src/core/transfer-envelope'
 import { findBuiltinType } from '../src/core/builtin-types'
@@ -78,7 +79,7 @@ function sendInput(data: Record<string, unknown>) {
 
 export async function runExchangeSession(env: CellEnv, user: string, cell: CellDatabase,
   data: Record<string, unknown>, checkSession: () => Promise<void>) {
-  const accounts = env.ACCOUNTS_DB ?? issue('registry-unavailable')
+  const accounts = observedAccountsDb(env.ACCOUNTS_DB ?? issue('registry-unavailable'))
   return withExchangeLock(accounts, async () => {
     await checkSession()
     const base = await d1ExchangeStore(cell)

@@ -1,3 +1,5 @@
+import { measureD1 } from './request-timing'
+import { observedAccountsDb } from './accounts-d1'
 import { eq } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/d1'
 import { initializeCell } from './cell-migrations'
@@ -57,7 +59,7 @@ export function openCell(env: CellEnv, id: string) {
     throw new Error('Invalid cell binding')
   }
   const table = (name: Table) => local ? `${id}_${name}` : name
-  async function batch(statements: Statement[]) {
+  const batch = (statements: Statement[]) => measureD1(statements.length, async () => {
     const results = local
       ? await local.batch(statements.map(({ sql, params }) => local.prepare(sql).bind(...params ?? [])))
       : await cloud<QueryResult[]>(env, `/${id}/query`, { batch: statements })
@@ -65,7 +67,7 @@ export function openCell(env: CellEnv, id: string) {
       throw new Error('Cell query failed')
     }
     return results
-  }
+  })
   async function rows(sql: string, params?: string[]) {
     return (await batch([{ sql, params }]))[0].results ?? []
   }
@@ -76,7 +78,7 @@ export type CellDatabase = ReturnType<typeof openCell>
 
 function registry(env: CellEnv) {
   if (!env.ACCOUNTS_DB) throw new Error('Cell registry unavailable')
-  return drizzle(env.ACCOUNTS_DB)
+  return drizzle(observedAccountsDb(env.ACCOUNTS_DB))
 }
 
 export async function findCell(env: CellEnv, userId: string) {

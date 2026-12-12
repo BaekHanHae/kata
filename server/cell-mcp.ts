@@ -1,3 +1,4 @@
+import { recordCodecError } from './request-timing'
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
 import { CallToolRequestSchema, ErrorCode, ListToolsRequestSchema, McpError, type Tool } from '@modelcontextprotocol/sdk/types.js'
@@ -89,6 +90,7 @@ export function addTools(server: Server, cell: CellDatabase, submitter: { tokenI
     const name = request.params.name
     const entry = tools.get(name)
     if (!entry || !allowed(name) || scope && !await pluginScopeCurrent(cell, scope)) {
+      if (scope) recordCodecError('codec_authorization')
       throw new McpError(ErrorCode.InvalidParams, 'Tool unavailable for this credential')
     }
     const { type, action } = entry
@@ -96,6 +98,7 @@ export function addTools(server: Server, cell: CellDatabase, submitter: { tokenI
     const manifest = scope?.registration.manifest
     const properties = entry.tool.inputSchema.properties ?? {}
     if (scope && Object.keys(args).some(key => !Object.hasOwn(properties, key))) {
+      recordCodecError('codec_validation')
       throw new McpError(ErrorCode.InvalidParams, 'Unexpected plugin argument')
     }
     // requiredContract is a store label. T04 sends no contract-name field;
@@ -103,15 +106,26 @@ export function addTools(server: Server, cell: CellDatabase, submitter: { tokenI
     const matches = (data: unknown) => manifest && isRecord(data)
       && data.converter === manifest.id && data.version === manifest.version
     if (action === 'importFailure') {
-      if (!matches(args)) throw new McpError(ErrorCode.InvalidParams, 'Wrong registered converter or release')
-      try { return structured({ id: await recordImportFailure(cell, args, submitter, scope) }) }
-      catch { throw new McpError(ErrorCode.InvalidParams, 'Invalid follow-up, attempt ID conflict, or inactive registration') }
+      if (!matches(args)) {
+        recordCodecError('codec_validation')
+        throw new McpError(ErrorCode.InvalidParams, 'Wrong registered converter or release')
+      }
+      try {
+        const id = await recordImportFailure(cell, args, submitter, scope)
+        recordCodecError('codec_conversion')
+        return structured({ id })
+      } catch {
+        recordCodecError('codec_storage')
+        throw new McpError(ErrorCode.InvalidParams, 'Invalid follow-up, attempt ID conflict, or inactive registration')
+      }
     }
     if ((args.input === 'plugin') !== !!scope) {
+      recordCodecError('codec_authorization')
       throw new McpError(ErrorCode.InvalidParams, 'Plugin submissions require the registered plugin credential')
     }
     if (scope && (!isRecord(args.candidate) || !matches(args.candidate.conversion)
       || !manifest?.targetTypes.some(target => target.typeName === type))) {
+      recordCodecError('codec_validation')
       throw new McpError(ErrorCode.InvalidParams, 'Wrong registered converter, release or target')
     }
     if (action === 'read') {
@@ -128,7 +142,10 @@ export function addTools(server: Server, cell: CellDatabase, submitter: { tokenI
     const fields = args.fields
     const issues = fieldIssues(type, fields)
     if (!issues.length && isRecord(fields)) issues.push(...await referenceIssues(cell, type, fields))
-    if (issues.length || !isRecord(fields)) return structured({ valid: false, issues })
+    if (issues.length || !isRecord(fields)) {
+      if (scope) recordCodecError('codec_validation')
+      return structured({ valid: false, issues })
+    }
     if (action === 'validate') return structured({ valid: true, issues: [] })
     const { input, candidate, proposalId } = args
     if (input !== undefined && input !== 'agent' && input !== 'plugin' || proposalId !== undefined && typeof proposalId !== 'string') {
@@ -139,7 +156,10 @@ export function addTools(server: Server, cell: CellDatabase, submitter: { tokenI
       throw new McpError(ErrorCode.InvalidParams, 'Invalid candidate or incomplete conversion record')
     }
     try { return structured({ valid: true, issues: [], draftId: await proposeDraft(cell, type, fields, submitter, parsed, proposalId, scope) }) }
-    catch { throw new McpError(ErrorCode.InvalidParams, 'Invalid attempt ID, first failure, conflicting proposal, or inactive registration') }
+    catch {
+      if (scope) recordCodecError('codec_storage')
+      throw new McpError(ErrorCode.InvalidParams, 'Invalid attempt ID, first failure, conflicting proposal, or inactive registration')
+    }
   })
 }
 
@@ -176,12 +196,19 @@ export function addCodecNegotiationTools(server: Server, grants: () => Promise<r
   }))
   server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
     const registered = await grants()
-    if (!registered.length) return structured({ valid: false, stage: 'authorization', reason: 'registration-unavailable' })
+    if (!registered.length) {
+      recordCodecError('codec_authorization')
+      return structured({ valid: false, stage: 'authorization', reason: 'registration-unavailable' })
+    }
     if (params.name === 'negotiate_codec_submission') {
-      return structured(negotiateCodecSubmission(params.arguments, registered))
+      const result = negotiateCodecSubmission(params.arguments, registered)
+      if (!result.valid) recordCodecError('codec_validation')
+      return structured(result)
     }
     if (params.name === 'validate_codec_result_v2') {
-      return structured(validateCodecSubmission(params.arguments, registered))
+      const result = validateCodecSubmission(params.arguments, registered)
+      if (!result.valid) recordCodecError('codec_validation')
+      return structured(result)
     }
     if ((params.name === 'submit_codec_result_v2' || params.name === 'replace_codec_draft_v2') && submit) {
       const args = params.arguments ?? {}
@@ -190,14 +217,22 @@ export function addCodecNegotiationTools(server: Server, grants: () => Promise<r
         const { id, version } = args
         if (typeof id !== 'string' || !/^codec-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id)
           || typeof version !== 'string' || !/^[a-f0-9]{64}$/.test(version) || Object.keys(args).length !== 3) {
+          recordCodecError('codec_validation')
           return structured({ valid: false, stage: 'envelope', reason: 'invalid-draft-replacement' })
         }
         replace = { id, version }
       }
       const checked = validateCodecSubmission(replace ? args.submission : args, registered)
-      if (!checked.valid) return structured(checked)
-      try { return structured({ valid: true, ...await submit(checked, replace) }) }
-      catch (error) {
+      if (!checked.valid) {
+        recordCodecError('codec_validation')
+        return structured(checked)
+      }
+      try {
+        const saved = await submit(checked, replace)
+        if (checked.result.outcome === 'failure') recordCodecError('codec_conversion')
+        return structured({ valid: true, ...saved })
+      } catch (error) {
+        recordCodecError('codec_storage')
         const reason = error instanceof Error && /^(result-outside-registration|invalid-first-failure|attempt-conflict|invalid-candidate-fields-or-reference|invalid-codec-observations|registration-inactive|draft-conflict|stale-codec-draft)$/.test(error.message)
           ? error.message : 'codec-submission-failed'
         return structured({ valid: false, stage: 'storage', reason })

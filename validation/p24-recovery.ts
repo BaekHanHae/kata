@@ -64,7 +64,7 @@ function database(path: string, readOnly = false) {
             if (breakAfter-- === 0) { breakAfter = undefined; throw new Error('synthetic interrupted restore') }
           }
           const statement = sqlite.prepare(sql)
-          if (/^\s*SELECT\b|\bRETURNING\b/i.test(sql)) return { success: true, results: statement.all(...params) }
+          if (statement.columns().length) return { success: true, results: statement.all(...params) }
           return { success: true, meta: { changes: Number(statement.run(...params).changes) } }
         })
         sqlite.exec('COMMIT')

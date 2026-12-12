@@ -1,3 +1,4 @@
+import { recordCodecError } from './request-timing'
 import { activatePlugin, deactivatePlugin, issuePluginCredential, listPluginAttempts, listPlugins,
   PluginStoreError, registerPlugin } from './cell-plugins'
 import { readCellPayments, saveCellPayment } from './invoice-payments'
@@ -91,6 +92,7 @@ export function cellManagementApi(resource: 'tokens' | 'drafts' | 'plugins' | 'p
         const db = openCell(env, entry.cellDbId)
         await initializeCell(db)
         const result = await confirmCodecRevision(db, userId, data)
+        if (result.outcome !== 'confirmed') recordCodecError('codec_validation')
         return result.outcome === 'confirmed' ? reply({ document: result.document }) : reply({ message: result.reason }, 422)
       }
       const { id } = data
@@ -122,7 +124,6 @@ export function cellManagementApi(resource: 'tokens' | 'drafts' | 'plugins' | 'p
       return reply({ document: result.document })
     } catch (error) {
       if (error instanceof PluginStoreError) return reply({ message: error.message }, 422)
-      console.error('Cell management failed', resource, error instanceof Error ? error.name : 'unknown')
       return reply({ message: 'Cell unavailable. Try again later.' }, 503)
     }
   }

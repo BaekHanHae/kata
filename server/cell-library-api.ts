@@ -60,7 +60,6 @@ export async function cellLibraryApi({ request, env }: { request: Request; env: 
       const conflict = error.code.endsWith('-conflict') || error.code === 'stale-preview'
       return response({ issues: [{ path: error.path, code: error.code }] }, error.code === 'size' ? 413 : conflict ? 409 : 422)
     }
-    console.error('Library import failed', error instanceof Error ? error.name : 'unknown')
     return response({ message: 'Cell unavailable. Try again later.' }, 503)
   }
 }

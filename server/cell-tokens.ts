@@ -1,3 +1,4 @@
+import { observedAccountsDb } from './accounts-d1'
 import { and, desc, eq, isNull } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/d1'
 import { apiTokens } from './accounts-schema'
@@ -8,7 +9,7 @@ const hash = async (token: string) => hex(new Uint8Array(await crypto.subtle.dig
 
 function database(env: CellEnv) {
   if (!env.ACCOUNTS_DB) throw new Error('Account database unavailable')
-  return drizzle(env.ACCOUNTS_DB)
+  return drizzle(observedAccountsDb(env.ACCOUNTS_DB))
 }
 
 export async function createCellToken(env: CellEnv, userId: string, name: string) {

@@ -1,3 +1,4 @@
+import { observedAccountsDb } from './accounts-d1'
 import { betterAuth } from 'better-auth'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
 import { relations } from 'drizzle-orm'
@@ -22,9 +23,11 @@ const sessionSchema = { ...schema, sessionRelations }
 export function createAuth(env: AuthEnv, httpSessionRead = false) {
   const { ACCOUNTS_DB, BETTER_AUTH_URL, BETTER_AUTH_SECRET, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET } = env
   if (!ACCOUNTS_DB || !BETTER_AUTH_URL || !BETTER_AUTH_SECRET || BETTER_AUTH_SECRET.length < 32) return
-  const db = drizzle(ACCOUNTS_DB, { schema: httpSessionRead ? sessionSchema : schema })
+  const accounts = observedAccountsDb(ACCOUNTS_DB)
+  const db = drizzle(accounts, { schema: httpSessionRead ? sessionSchema : schema })
   return betterAuth({
     appName: 'KATA',
+    logger: { disabled: true },
     baseURL: BETTER_AUTH_URL,
     basePath: '/api/auth',
     secret: BETTER_AUTH_SECRET,
@@ -45,7 +48,7 @@ export function createAuth(env: AuthEnv, httpSessionRead = false) {
       ipAddress: { ipAddressHeaders: ['cf-connecting-ip'] },
     },
     rateLimit: { enabled: true, storage: 'database',
-      ...(httpSessionRead ? { customStorage: sessionRateLimitStorage(ACCOUNTS_DB) } : {}),
+      ...(httpSessionRead ? { customStorage: sessionRateLimitStorage(accounts) } : {}),
     },
     telemetry: { enabled: false },
   })

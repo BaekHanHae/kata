@@ -1,3 +1,4 @@
+import { onRequest as logApi } from '../functions/api/_middleware'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
@@ -38,7 +39,7 @@ async function fixture(t: TestContext) {
         return {
           execute() {
             const statement = db.prepare(sql)
-            if (/^\s*SELECT\b|\bRETURNING\b/i.test(sql)) return { success: true, results: statement.all(...values) }
+            if (statement.columns().length) return { success: true, results: statement.all(...values) }
             return { success: true, meta: { changes: Number(statement.run(...values).changes) } }
           },
           async raw() {
@@ -71,13 +72,13 @@ async function fixture(t: TestContext) {
   await activatePlugin(cell, actor, registration.id, [...reviewChecks])
   const credential = await issuePluginCredential(cell, actor, registration.id)
 
-  async function send(raw: string, negotiation: boolean) {
+  async function send(raw: string, negotiation: boolean, observe = false) {
     const headers = new Headers({ 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream',
       Authorization: 'Bearer ' + credential })
     if (negotiation) headers.set('Kata-Codec-Negotiation', '1')
-    const response = await serveCellMcp({ env, request: new Request('http://localhost/mcp', {
-      method: 'POST', headers, body: Buffer.from(raw),
-    }) })
+    const request = new Request('http://localhost/api/mcp', { method: 'POST', headers, body: Buffer.from(raw) })
+    const execute = () => serveCellMcp({ env, request })
+    const response = await (observe ? logApi({ request, next: execute }) : execute())
     return { status: response.status, body: await response.json() }
   }
   async function call(name: string, args: unknown, negotiation = true) {
@@ -211,4 +212,20 @@ test('incompatible grants and downgrade do not activate or write', async t => {
   const control = await fixture(t)
   const controlId = '22000000-0000-4000-8000-000000000011'
   assert.equal((await control.call('estimate_propose', legacyProposal(controlId), false)).draftId, controlId)
+})
+
+test('a codec rejection returned over HTTP 200 logs only the fixed error category', async t => {
+  const f = await fixture(t)
+  const spy = t.mock.method(console, 'log', () => {})
+  const response = await f.send(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call',
+    params: { name: 'validate_codec_result_v2', arguments: { confidential: 'someone@private.example' } } }), true, true)
+  assert.equal(response.status, 200)
+  assert.equal(response.body.result.structuredContent.valid, false)
+  assert.equal(spy.mock.calls.length, 1)
+  const line = spy.mock.calls[0].arguments[0] as string
+  const log = JSON.parse(line)
+  assert.equal(log.error_kind, 'codec_validation')
+  assert.deepEqual([log.method, log.route, log.status], ['POST', '/api/mcp', 200])
+  assert.ok(log.db_query_count > 0)
+  assert.doesNotMatch(line, /someone|private|confidential|authorization|token|invalid-v2-envelope/)
 })

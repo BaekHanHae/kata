@@ -40,9 +40,7 @@ function baseline(cell: CellDatabase) {
 
 const canonicalSql = (sql: string) => sql.replace(/\bIF NOT EXISTS\b/gi, '').replace(/\s+/g, '').toLowerCase()
 
-function hold(cell: CellDatabase, reason: string): never {
-  // Record the code and cell identifier without values or candidate contents.
-  console.error('Cell migration held', cell.id, reason)
+function hold(reason: string): never {
   throw new Error(`Cell migration held: ${reason}`)
 }
 
@@ -90,12 +88,12 @@ export async function initializeCell(cell: CellDatabase, provision = false) {
   // SQLite may expose D1's internal objects alongside the cell tables.
   for (const { name, sql } of objects) {
     if (typeof name !== 'string' || typeof sql !== 'string' || expected.get(name) !== canonicalSql(sql)) {
-      hold(cell, 'unknown-structure')
+      hold('unknown-structure')
     }
   }
   const present = new Set(objects.map(row => row.name))
   const core = ['types', 'documents', 'relations', 'events', 'index_values'] as const
-  if (objects.length && core.some(name => !present.has(cell.table(name)))) hold(cell, 'incomplete-legacy-core')
+  if (objects.length && core.some(name => !present.has(cell.table(name)))) hold('incomplete-legacy-core')
 
   const [historyResult, typesResult] = await cell.batch([
     { sql: present.has(ledger) ? `SELECT version, hash FROM ${ledger} ORDER BY version` : 'SELECT 1 WHERE 0' },
@@ -103,9 +101,9 @@ export async function initializeCell(cell: CellDatabase, provision = false) {
   ])
   const history = historyResult.results ?? []
   if (history.length > 5 || history.some(({ version, hash }, index) =>
-    version !== index + 1 || hash !== [physicalHash, catalogHash, libraryHash, exchangeHash, identityHash][index])) hold(cell, 'migration-history')
+    version !== index + 1 || hash !== [physicalHash, catalogHash, libraryHash, exchangeHash, identityHash][index])) hold('migration-history')
   if (history.length && [...baseObjects.keys()].some(name => !present.has(name))
-    || history.length >= 3 && !present.has(packs) || history.length >= 4 && !present.has(exchange) || history.length === 5 && !present.has(identity)) hold(cell, 'missing-migrated-structure')
+    || history.length >= 3 && !present.has(packs) || history.length >= 4 && !present.has(exchange) || history.length === 5 && !present.has(identity)) hold('missing-migrated-structure')
 
   const existing = new Map((typesResult.results ?? []).map(row => [JSON.stringify([row.name, row.version]), row.schema]))
   const catalog = builtinTypes.map(schema => {
@@ -117,7 +115,7 @@ export async function initializeCell(cell: CellDatabase, provision = false) {
       let matches = false
       try { matches = typeof stored === 'string' && stable(JSON.parse(stored)) === stable(schema) }
       catch { /* Invalid JSON is a conflicting definition. */ }
-      if (!matches) hold(cell, `type-conflict:${name}@${version}`)
+      if (!matches) hold(`type-conflict:${name}@${version}`)
     }
     return { name, version: String(version), data: typeof stored === 'string' ? stored : encoded, encoded, present: existing.has(key) }
   })
@@ -126,7 +124,7 @@ export async function initializeCell(cell: CellDatabase, provision = false) {
   if (existing.has(lookupKey)) {
     let matches = false
     try { matches = stable(JSON.parse(String(existing.get(lookupKey)))) === stable(lookupSeed) } catch { /* Invalid definition. */ }
-    if (!matches) hold(cell, 'type-conflict:청구서@3')
+    if (!matches) hold('type-conflict:청구서@3')
   }
   if (provision && history.length < 2 && existing.size === 0) {
     const problem = lookupDefinitionError(lookupSeed.fields)
@@ -134,7 +132,7 @@ export async function initializeCell(cell: CellDatabase, provision = false) {
     catalog.push({ name: lookupSeed.type_name, version: String(lookupSeed.type_version), data: JSON.stringify(lookupSeed),
       encoded: JSON.stringify(lookupSeed), present: existing.has(lookupKey) })
   }
-  if (history.length >= 2 && catalog.some(row => !row.present)) hold(cell, 'missing-migrated-type')
+  if (history.length >= 2 && catalog.some(row => !row.present)) hold('missing-migrated-type')
   if (history.length === 5) return
 
   const stamp = (version: string, digest: string, condition = '1', params: string[] = []) => ({
@@ -146,20 +144,15 @@ export async function initializeCell(cell: CellDatabase, provision = false) {
   // The D1 write transaction serializes each numbered step. The last statement is
   // the checkpoint, so a failed batch can be retried without an in-flight lock.
   if (!history.length) await cell.batch([...ddl, stamp('1', physicalHash)])
-  try {
-    if (history.length < 2) await cell.batch([
-      ...catalog.map(({ name, version, encoded }) => ({
-        sql: `INSERT INTO ${types} (name, version, schema) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`,
-        params: [name, version, encoded],
-      })),
-      stamp('2', catalogHash, catalog.map(() =>
-        `EXISTS (SELECT 1 FROM ${types} WHERE name = ? AND version = ? AND schema = ?)`).join(' AND '),
-      catalog.flatMap(({ name, version, data }) => [name, version, data])),
-    ])
-  } catch (error) {
-    console.error('Cell migration batch failed', cell.id, 2)
-    throw error
-  }
+  if (history.length < 2) await cell.batch([
+    ...catalog.map(({ name, version, encoded }) => ({
+      sql: `INSERT INTO ${types} (name, version, schema) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`,
+      params: [name, version, encoded],
+    })),
+    stamp('2', catalogHash, catalog.map(() =>
+      `EXISTS (SELECT 1 FROM ${types} WHERE name = ? AND version = ? AND schema = ?)`).join(' AND '),
+    catalog.flatMap(({ name, version, data }) => [name, version, data])),
+  ])
   if (history.length < 3) await cell.batch([libraryDdl, stamp('3', libraryHash)])
   if (history.length < 4) await cell.batch([exchangeDdl, stamp('4', exchangeHash)])
   await cell.batch([identityDdl, stamp('5', identityHash)])

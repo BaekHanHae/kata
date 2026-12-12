@@ -48,7 +48,7 @@ async function fixture(t: TestContext) {
           sql,
           execute() {
             const statement = db.prepare(sql)
-            if (/^\s*SELECT\b|\bRETURNING\b/i.test(sql)) return { success: true, results: statement.all(...values) }
+            if (statement.columns().length) return { success: true, results: statement.all(...values) }
             return { success: true, meta: { changes: Number(statement.run(...values).changes) } }
           },
           async raw() {

@@ -1,5 +1,4 @@
 import { lookupFields, resolveLookup, type LookupValues } from '../src/core/document-lookups'
-import { lookupReference } from '../src/core/lookup'
 import { invoiceMoneyIssue } from '../src/core/invoice-money'
 import { invoiceMoneySnapshot } from './invoice-payments'
 import { findBuiltinType, lookupInvoiceSchema } from '../src/core/builtin-types'
@@ -209,68 +208,90 @@ export async function cellHasInvoiceLookups(cell: CellDatabase) {
   return !!row
 }
 
-function latestDocumentsSql(cell: CellDatabase) {
+function lookupRows(cell: CellDatabase, selection: string, params: string[]) {
   const table = cell.table('documents')
   const types = cell.table('types')
-  return `SELECT latest.*, t.schema FROM (
+  return cell.rows(`WITH revisions AS MATERIALIZED (
+    SELECT fields, updated_at, json_extract(fields, '$.원본') AS root_ref,
+      ROW_NUMBER() OVER (PARTITION BY json_extract(fields, '$.원본')
+        ORDER BY json_extract(fields, '$.차수') DESC, updated_at DESC, id DESC) AS position
+    FROM ${table} WHERE type = ?
+  ), latest AS NOT MATERIALIZED (
     SELECT d.id, d.type,
       CASE WHEN d.type IN ('견적서', '청구서') AND json_type(head.fields, '$._kataReview') = 'object'
         THEN MAX(2, d.type_version) ELSE d.type_version END AS type_version,
-      CASE WHEN head.id IS NULL THEN d.fields
-      ELSE json_set(json_extract(head.fields, '$.값'), '$._kataReview', json_extract(head.fields, '$._kataReview')) END AS fields,
+      CASE WHEN head.root_ref IS NULL THEN d.fields
+        ELSE json_set(json_extract(head.fields, '$.값'), '$._kataReview', json_extract(head.fields, '$._kataReview')) END AS fields,
       d.created_at, COALESCE(head.updated_at, d.updated_at) AS updated_at
-    FROM ${table} AS d LEFT JOIN ${table} AS head ON head.id = (
-      SELECT r.id FROM ${table} AS r WHERE r.type = ? AND json_extract(r.fields, '$.원본') = 'doc:' || d.id
-      ORDER BY json_extract(r.fields, '$.차수') DESC, r.updated_at DESC, r.id DESC LIMIT 1
-    )) AS latest JOIN ${types} AS t ON t.name = latest.type AND t.version = latest.type_version`
+    FROM ${table} AS d LEFT JOIN revisions AS head ON head.root_ref = 'doc:' || d.id AND head.position = 1
+  ), sources AS MATERIALIZED (
+    SELECT doc.*, t.schema FROM latest AS doc JOIN ${types} AS t ON t.name = doc.type AND t.version = doc.type_version
+    ${selection}
+  ), target_ids AS (
+    SELECT DISTINCT substr(ref.value, 5) AS id FROM sources AS source
+    CROSS JOIN json_each(${lookupDeclarations('source', 'source.schema')}) AS declaration
+    CROSS JOIN json_each(CASE WHEN source.type = '${customDocumentType}' THEN json_extract(source.fields, '$.값')
+      ELSE source.fields END) AS ref
+    WHERE json_extract(declaration.value, '$.type') = 'lookup'
+      AND json_extract(declaration.value, '$.lookup.ref_field') = ref.key
+      AND ref.type = 'text' AND substr(ref.value, 1, 4) = 'doc:'
+  )
+  SELECT 0 AS lookup_target, source.* FROM sources AS source
+  UNION ALL
+  SELECT 1, target.*, t.schema FROM target_ids AS ids JOIN latest AS target ON target.id = ids.id
+    JOIN ${types} AS t ON t.name = target.type AND t.version = target.type_version`,
+  [revisionType, ...params])
+}
+
+function lookupDeclarations(doc: string, schema: string) {
+  return `CASE WHEN ${doc}.type = '${customDocumentType}' THEN json_extract(${doc}.fields, '$.정의.fields')
+    ELSE json_extract(${schema}, '$.fields') END`
 }
 
 function parseLookupRow(row: Record<string, unknown>) {
   return { ...parseRow(row), schema: JSON.parse(String(row.schema)) as { fields: Field[]; type_version: number } }
 }
 
-async function documentLookups(cell: CellDatabase, sources: ReturnType<typeof parseLookupRow>[]) {
-  const declarations = sources.flatMap(source => {
-    const { fields, values } = lookupFields(source)
-    return fields.length ? [{ id: source.id, fields, values }] : []
-  })
-  const ids = [...new Set(declarations.flatMap(({ fields, values }) => fields.flatMap(field => {
-    const ref = lookupReference(field, values)
-    return typeof ref === 'string' && ref.startsWith('doc:') ? [ref.slice(4)] : []
-  })))]
+async function splitLookupRows(cell: CellDatabase, rows: Record<string, unknown>[]) {
+  const sources: ReturnType<typeof parseLookupRow>[] = []
   const targets = new Map<string, ReturnType<typeof parseLookupRow>>()
-  for (let start = 0; start < ids.length; start += 90) {
-    const batch = ids.slice(start, start + 90)
-    const rows = await cell.rows(`${latestDocumentsSql(cell)} WHERE latest.id IN (${batch.map(() => '?').join(', ')})`,
-      [revisionType, ...batch])
-    for (const row of rows) targets.set(String(row.id), parseLookupRow(row))
+  for (const row of rows) {
+    const doc = parseLookupRow(row)
+    if (row.lookup_target === 1) targets.set(doc.id, doc)
+    else sources.push(doc)
   }
   const definitions = [...targets.values()].some(target => target.type === customDocumentType)
     ? await cellCustomTypes(cell) : undefined
-  return Object.fromEntries(declarations.map(({ id, fields, values }) => [id,
-    Object.fromEntries(fields.map(field => [field.name, resolveLookup(field, values, ref => targets.get(ref), key => definitions?.get(key))])) as LookupValues]))
+  return {
+    sources,
+    lookups: (documents: typeof sources): Record<string, LookupValues> => Object.fromEntries(documents.flatMap(source => {
+      const { fields, values } = lookupFields(source)
+      return fields.length ? [[source.id, Object.fromEntries(fields.map(field => [field.name,
+        resolveLookup(field, values, ref => targets.get(ref), key => definitions?.get(key))]))]] : []
+    })),
+  }
 }
 
 export async function readDocumentLookups(cell: CellDatabase, id?: string) {
-  const rows = await cell.rows(`SELECT * FROM (${latestDocumentsSql(cell)}) AS source
-    WHERE ${id ? 'source.id = ? AND ' : ''}(EXISTS (
-      SELECT 1 FROM json_each(CASE WHEN source.type = ? THEN json_extract(source.fields, '$.정의.fields')
-        ELSE json_extract(source.schema, '$.fields') END) WHERE json_extract(value, '$.type') = 'lookup'
-    ))`, [revisionType, ...id ? [id] : [], customDocumentType])
-  return documentLookups(cell, rows.map(parseLookupRow))
+  const rows = await lookupRows(cell, `WHERE ${id ? 'doc.id = ? AND ' : ''}EXISTS (
+    SELECT 1 FROM json_each(${lookupDeclarations('doc', 't.schema')}) WHERE json_extract(value, '$.type') = 'lookup'
+  )`, id ? [id] : [])
+  const { sources, lookups } = await splitLookupRows(cell, rows)
+  return lookups(sources)
 }
 
 export async function readTypedDocuments(cell: CellDatabase, type: string, id?: string, after?: string, limit = 50) {
-  const base = `${latestDocumentsSql(cell)} WHERE latest.type = ?`
-  const rows = await cell.rows(id ? `${base} AND latest.id = ?`
-    : `${base} AND latest.id > ? ORDER BY latest.id LIMIT ?`,
-    [revisionType, type, ...id ? [id] : [after ?? '', String(limit + 1)]])
-  const visible = rows.slice(0, limit).map(parseLookupRow).filter(doc => usableTrade(doc.type, doc.fields, doc.review))
-  const lookups = await documentLookups(cell, visible)
-  const documents = visible.map(({ schema: _schema, ...doc }) => Object.hasOwn(lookups, doc.id)
-    ? { ...doc, lookups: lookups[doc.id] } : doc)
+  const rows = await lookupRows(cell, id ? 'WHERE doc.type = ? AND doc.id = ?'
+    : 'WHERE doc.type = ? AND doc.id > ? ORDER BY doc.id LIMIT ?',
+    [type, ...(id ? [id] : [after ?? '', String(limit + 1)])])
+  const { sources, lookups } = await splitLookupRows(cell, rows)
+  sources.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+  const visible = sources.slice(0, limit).filter(doc => usableTrade(doc.type, doc.fields, doc.review))
+  const values = lookups(visible)
+  const documents = visible.map(({ schema: _schema, ...doc }) => Object.hasOwn(values, doc.id)
+    ? { ...doc, lookups: values[doc.id] } : doc)
   if (id) return { document: documents[0] ?? null }
-  return { documents, next: rows.length > limit ? String(rows[limit - 1].id) : null }
+  return { documents, next: sources.length > limit ? sources[limit - 1].id : null }
 }
 
 function sameDocument(proposed: CloudDocument, stored: CloudDocument) {
