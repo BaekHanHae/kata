@@ -1,0 +1,16 @@
+[
+  {
+    "name": "견적거래처",
+    "type": "lookup",
+    "required": false,
+    "glass": true,
+    "lookup": { "ref_field": "근거견적", "target_type": "견적서", "target_field": "거래처" }
+  },
+  {
+    "name": "견적합계",
+    "type": "lookup",
+    "required": false,
+    "glass": true,
+    "lookup": { "ref_field": "근거견적", "target_type": "견적서", "target_field": "합계" }
+  }
+]

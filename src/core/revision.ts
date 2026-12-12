@@ -12,8 +12,9 @@ export type Revision = {
 }
 
 export function editableFields(type: string, snapshot: Candidates) {
-  if (type === customDocumentType) return customDocumentDetails(snapshot)?.definition.fields ?? []
-  return type === revisionType ? [] : findBuiltinType(type)?.fields ?? []
+  const fields = type === customDocumentType ? customDocumentDetails(snapshot)?.definition.fields
+    : type === revisionType ? undefined : findBuiltinType(type)?.fields
+  return (fields ?? []).filter(field => field.type !== 'lookup')
 }
 
 export function editableValues(type: string, fields: Candidates) {
@@ -116,5 +117,5 @@ export function compareRevisions(a: DocumentRecord, b: DocumentRecord) {
 export function snapshotDocument(root: DocumentRecord, revision?: DocumentRecord): DocumentRecord {
   if (!revision) return root
   return { ...root, fields: revisionData(revision.fields).값, updatedAt: revision.updatedAt, revisionId: revision.id,
-    review: revision.review, typeVersion: revision.review && tradeType(root.type) ? 2 : root.typeVersion }
+    review: revision.review, typeVersion: revision.review && tradeType(root.type) ? Math.max(2, root.typeVersion ?? 1) : root.typeVersion }
 }

@@ -1,3 +1,5 @@
+import { lookupFields, type LookupValues } from '../core/document-lookups'
+import { LookupSource, LookupValue } from './document-lookups'
 import { tradeValues } from '../core/trade-review'
 import { Braces, Calculator, ClipboardList, FileCheck, FileText, MessageCircleQuestion, Receipt } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
@@ -57,7 +59,7 @@ export const workOrderLabels = labels
 type Labels = (typeof labels)[keyof typeof labels]
 
 function issueText(issue: FieldIssue, t: Labels) {
-  return issue.items?.map(({ index, part }) => `${t.item} ${index + 1}: ${t[part]}`).join(' ') ?? t[issue.code]
+  return issue.items?.map(({ index, part }) => `${t.item} ${index + 1}: ${t[part]}`).join(' ') ?? (issue.code === 'read-only' ? t.type : t[issue.code])
 }
 
 export function WorkOrderQuestions({ issues, onAnswer, t, draftType, estimates, onEstimate, onCancel }: {
@@ -178,9 +180,11 @@ export function ChoiceButtons({ choices, onSelect }: {
   </div>
 }
 
-export function StoredDocumentCard({ record, t, onViewChange, estimate, onEdit }: {
+export function StoredDocumentCard({ record, t, onViewChange, estimate, onEdit, lookups, locale }: {
   record: DocumentRecord
   estimate?: DocumentRecord
+  lookups?: LookupValues
+  locale?: 'ko' | 'en' | 'ja'
   t: { workOrder: string; projectOverview: string; estimate: string; invoice: string; documentView: string; dataView: string; passed: string; calculated: string; computedValue: string; expired: string; overdue: string; missingReference: string }
   onViewChange?: (dataView: boolean) => void
   onEdit?: (field: Field) => void
@@ -198,6 +202,10 @@ export function StoredDocumentCard({ record, t, onViewChange, estimate, onEdit }
   const isInvoice = record.type === invoiceSchema.type_name
   const hasAmounts = isEstimate || isInvoice
   const schema = isProject ? projectSchema : isEstimate ? estimateSchema : isInvoice ? invoiceSchema : workOrderSchema
+  const lookupRows = lookupFields(record).fields.map(field => <tr key={field.name}>
+    <th scope="row">{field.name}<LookupSource field={field} /></th>
+    <td><LookupValue result={lookups?.[field.name]} locale={locale} /></td>
+  </tr>)
   const typeLabel = isProject ? t.projectOverview : isEstimate ? t.estimate : isInvoice ? t.invoice : t.workOrder
   const title = documentTitle(record)
   const Icon = isProject ? FileText : isEstimate ? Calculator : isInvoice ? Receipt : ClipboardList
@@ -245,6 +253,7 @@ export function StoredDocumentCard({ record, t, onViewChange, estimate, onEdit }
                     : Array.isArray(fields[name]) ? fields[name].join(', ') : String(fields[name] ?? '—')}</td>
                 </tr>
               ))}
+              {lookupRows}
             </tbody>
             {hasAmounts && <tfoot><tr><th scope="row">{subtotalLabel} <span className="calculate-badge">{t.computedValue}</span></th>
               <td>{yen.format(total)}</td></tr>
@@ -264,6 +273,7 @@ export function StoredDocumentCard({ record, t, onViewChange, estimate, onEdit }
         ) : isProject ? <ProjectOverview fields={fields} /> : (
           <p className="work-letter" lang="ko">{workOrderLetter(fields)}</p>
         )}
+        {!dataView && lookupRows.length > 0 && <table className="work-data" aria-labelledby={id}><tbody>{lookupRows}</tbody></table>}
         {!dataView && onEdit && <div className="revision-field-list">{schema.fields.filter(field => field.name !== '소비세').map(field =>
           <Button key={field.name} type="button" variant="outline" onClick={() => onEdit(field)}>{field.name}</Button>)}</div>}
       </div>

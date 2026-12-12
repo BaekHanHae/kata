@@ -1,3 +1,4 @@
+import { lookupInvoiceSchema } from '../src/core/builtin-types'
 import { codecCandidate, codecConfirmation, codecDraftReview, type CodecDraftReview } from '../src/core/codec-review'
 import type { validateCodecSubmission } from '../src/core/codec-submission'
 import { canonicalFields } from '../src/core/sync-documents'
@@ -7,7 +8,7 @@ import {
 } from '../src/core/trade-review'
 import type { Candidates } from '../src/core/validator'
 import { revisionData, revisionType } from '../src/core/revision'
-import { decode, fieldIssues, findDocument, insertDocument, isRecord, referenceIssues, revisionHeadGuard } from './cell-documents'
+import { cellHasInvoiceLookups, decode, fieldIssues, findDocument, insertDocument, isRecord, referenceIssues, revisionHeadGuard } from './cell-documents'
 import { pluginWriteGuard, type PluginScope } from './cell-plugins'
 import { type CellDatabase } from './cell-storage'
 
@@ -160,6 +161,8 @@ export function parseCandidate(value: unknown, type: string, fields: Candidates,
 
 export async function proposeDraft(cell: CellDatabase, type: string, fields: Candidates, submitter: Submitter,
   candidate: Candidate = { evidence: {} }, id = candidate.conversion?.attempt ?? crypto.randomUUID(), scope?: PluginScope) {
+  const readOnly = fieldIssues(type, fields).find(issue => issue.code === 'read-only')
+  if (readOnly) throw new Error(`${readOnly.field}: ${readOnly.message}`)
   if (!idPattern.test(id)) throw new Error('Invalid proposal ID')
   const conversion = candidate.conversion
   const at = new Date().toISOString()
@@ -251,7 +254,10 @@ export async function confirmDraft(cell: CellDatabase, id: string, actor: string
   review.draftApproval = { version, request, actor, at }
   if (draft.tokenId) review.submitted = { tokenId: draft.tokenId, name: draft.source }
   const document = decode({
-    id, type: draft.type, fields, created_at: draft.created_at, updated_at: at, review,
+    id, type: draft.type, fields,
+    typeVersion: draft.type === lookupInvoiceSchema.type_name && await cellHasInvoiceLookups(cell)
+      ? lookupInvoiceSchema.type_version : undefined,
+    created_at: draft.created_at, updated_at: at, review,
   })
   if (typeof document === 'string') return { outcome: 'invalid' as const, reason: document }
   const inserted = await insertDocument(cell, document, String(row.fields))

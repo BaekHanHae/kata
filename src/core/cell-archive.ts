@@ -1,4 +1,4 @@
-import { builtinTypes, findBuiltinType } from './builtin-types'
+import { supportedBuiltinTypes, findBuiltinType } from './builtin-types'
 import { cellEvidenceIssue, tradeType, tradeValues, validReview } from './trade-review'
 import { tradeIssue } from './trade-relations'
 import type { DocumentRecord } from './store'
@@ -33,14 +33,14 @@ export function createCellArchive(records: DocumentRecord[]) {
     const schema = findBuiltinType(type, typeVersion ?? (tradeType(type) ? (review ? 2 : 1) : 1))
     if (!schema) throw new Error('Unsupported stored document type')
     const values = Object.fromEntries(schema.fields
-      .filter(field => Object.hasOwn(fields, field.name))
+      .filter(field => field.type !== 'lookup' && Object.hasOwn(fields, field.name))
       .map(field => [field.name, fields[field.name]]))
     return { id, type, fields: values, createdAt, updatedAt, typeVersion: schema.type_version, review }
   })
   return {
     format,
     version,
-    types: builtinTypes.filter(schema => documents.some(document => document.type === schema.type_name
+    types: supportedBuiltinTypes.filter(schema => documents.some(document => document.type === schema.type_name
       && document.typeVersion === schema.type_version)),
     // Superseded records are included with their original revision links.
     documents,

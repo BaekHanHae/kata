@@ -1,11 +1,12 @@
-import { currentBuiltinTypes } from './builtin-types'
+import { lookupDefinitionError, type TargetSchema } from './lookup'
+import { currentBuiltinTypes, findBuiltinType } from './builtin-types'
 import type { DocumentRecord } from './store'
 import { validate, type Candidates, type Field } from './validator'
 
 export const customDefinitionType = '사용자 정의 타입'
 export const customDocumentType = '사용자 정의 문서'
 export const customFieldKinds = ['word', 'text', 'number', 'date', 'status', 'ref', 'list'] as const
-export type CustomField = Field & { type: typeof customFieldKinds[number] }
+export type CustomField = Field & { type: typeof customFieldKinds[number] | 'lookup' }
 export type CustomDefinition = { key: string; revision: number; name: string; fields: CustomField[] }
 
 export const objectValue = (value: unknown): Candidates | undefined =>
@@ -16,7 +17,8 @@ const reserved = new Set([...currentBuiltinTypes.filter(schema => schema.type_na
 const validName = (name: unknown): name is string => typeof name === 'string' && name === name.trim()
   && name.length > 0 && [...name].length <= 40 && !/[\r\n]/u.test(name)
 
-export function definitionError(value: unknown): 'name' | 'field' | 'choices' | undefined {
+export function definitionError(value: unknown, resolveCustom?: (key: string) => TargetSchema | undefined,
+  allowUnresolvedCustom = false): string | undefined {
   const d = objectValue(value)
   if (!d || typeof d.key !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(d.key)
     || !Number.isSafeInteger(d.revision) || Number(d.revision) < 1
@@ -26,15 +28,18 @@ export function definitionError(value: unknown): 'name' | 'field' | 'choices' | 
   for (const input of d.fields) {
     const field = objectValue(input)
     if (!field || !validName(field.name) || typeof field.required !== 'boolean'
-      || !customFieldKinds.some(kind => kind === field.type) || seen.has(normalizedName(field.name))) return 'field'
+      || (field.type !== 'lookup' && !customFieldKinds.some(kind => kind === field.type)) || seen.has(normalizedName(field.name))) return 'field'
     seen.add(normalizedName(field.name))
     if (field.type === 'status' && (!Array.isArray(field.values) || !field.values.length
       || !field.values.every(validName) || new Set(field.values.map(normalizedName)).size !== field.values.length)) return 'choices'
   }
+  const fields = d.fields as Field[]
+  return lookupDefinitionError(fields, type => type === d.key ? { fields } : findBuiltinType(type) ?? resolveCustom?.(type),
+    allowUnresolvedCustom)
 }
 
 export function readDefinition(value: unknown): CustomDefinition | undefined {
-  return definitionError(value) ? undefined : value as CustomDefinition
+  return definitionError(value, undefined, true) ? undefined : value as CustomDefinition
 }
 
 export function latestDefinitions(records: DocumentRecord[]) {

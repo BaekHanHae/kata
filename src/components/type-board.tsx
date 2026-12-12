@@ -1,3 +1,5 @@
+import { lookupFields, type LookupValues } from '../core/document-lookups'
+import { LookupValue } from './document-lookups'
 import { usableTrade } from '../core/trade-review'
 import { ArrowLeft, ArrowUp, Mic } from 'lucide-react'
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
@@ -55,9 +57,10 @@ const finePointer = '(min-width: 900px) and (pointer: fine)'
 const dragFormat = 'application/x-kata-board-card'
 type Proposal = { value: string; candidates: DocumentRecord[]; selected?: DocumentRecord; unmatched: boolean }
 
-export function TypeBoard({ active, locale, type, types, records, allRecords, accountId, board, onBoard, onMap, onType, onClose, onOpen, onSaved }: {
+export function TypeBoard({ active, locale, type, types, records, allRecords, accountId, board, onBoard, onMap, onType, onClose, onOpen, onSaved, lookupsFor }: {
   active: boolean; locale: Locale; type: BoardType; types: BoardType[]; records: DocumentRecord[]; allRecords: DocumentRecord[]; board: boolean;
   accountId?: string; onType: (key: string) => void; onClose: () => void; onOpen: (record: DocumentRecord) => void;
+  lookupsFor?: (record: DocumentRecord) => LookupValues;
   onSaved: (record: DocumentRecord) => void; onBoard: (value: boolean) => void; onMap: () => void;
 }) {
   const t = boardLabels[locale]
@@ -128,7 +131,7 @@ export function TypeBoard({ active, locale, type, types, records, allRecords, ac
   }
 
   function issues(change: ReturnType<typeof inspectBoardChange>) {
-    if (change.kind === 'blocked') return change.issues.map(issue => `${issue.field.name} · ${question[issue.code]}`).join(' / ')
+    if (change.kind === 'blocked') return change.issues.map(issue => `${issue.field.name} · ${question[issue.code === 'read-only' ? 'type' : issue.code]}`).join(' / ')
     if (change.kind === 'invalid') return t.invalid
     if (change.kind === 'unchanged') return t.unchanged
     return ''
@@ -187,6 +190,7 @@ export function TypeBoard({ active, locale, type, types, records, allRecords, ac
     const open = expanded === record.id
     const title = documentTitle(record) || record.id
     const metadata = [dueField, ...['담당', '우선순위'].map(name => type.fields.find(field => field.name === name))]
+    const lookupValues = lookupsFor?.(record)
     return <article key={record.id} className="board-card" data-expanded={open} draggable={showingBoard && record.id !== localSeedId}
       onDragStart={event => {
         if (pending.current || !matchMedia(finePointer).matches) { event.preventDefault(); return }
@@ -206,7 +210,10 @@ export function TypeBoard({ active, locale, type, types, records, allRecords, ac
             {field === dueField && critical?.record.id === record.id && showingBoard &&
               <span className="board-deadline">{critical.days === 0 ? 'D-Day' : `D-${critical.days}`}</span>}
           </span>
-        })}</span>
+        })}
+        {lookupFields(record).fields.filter(field => field.glass).map(field =>
+          <span key={field.name}>{field.name} <b><LookupValue result={lookupValues?.[field.name]} locale={locale} /></b></span>)}
+        </span>
       </button>
       {showingBoard && open && <div className="board-card-actions">
         {record.id !== localSeedId && <div className="board-status-chips" role="group" aria-label={group.name}>

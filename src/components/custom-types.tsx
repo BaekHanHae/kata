@@ -1,3 +1,5 @@
+import type { LookupValues } from '../core/document-lookups'
+import { LookupSource, LookupValue } from './document-lookups'
 import { useId, useState, type RefObject } from 'react'
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react'
 import { Button } from './ui/button'
@@ -159,6 +161,8 @@ function DefinitionForm({ initial, t, accountId, onSaved }: {
   const [busy, setBusy] = useState(false)
   const fields = rows.map(({ field, options }) => ({
     name: field.name.trim(), type: field.type, required: field.required,
+    ...(field.glass !== undefined ? { glass: field.glass } : {}),
+    ...(field.type === 'lookup' ? { lookup: field.lookup } : {}),
     ...(field.type === 'status' ? { values: options.split('\n').map(value => value.trim()).filter(Boolean) } : {}),
   }))
   const update = (id: string, changes: Partial<CustomField>) => setRows(current => current.map(row => row.id === id
@@ -181,15 +185,15 @@ function DefinitionForm({ initial, t, accountId, onSaved }: {
   async function submit() {
     if (busy) return
     const definition = { key: initial?.key ?? crypto.randomUUID(), revision: initial?.revision ?? 1, name: name.trim(), fields }
-    const issue = definitionError(definition)
+    const issue = definitionError(definition, undefined, true)
     setError('')
     if (issue) {
-      setError(issue === 'name' ? t.nameError : issue === 'field' ? t.fieldError : t.choiceError)
+      setError(issue === 'name' ? t.nameError : issue === 'field' ? t.fieldError : issue === 'choices' ? t.choiceError : issue)
       return
     }
     setBusy(true)
     try { onSaved(await saveCustomDefinition(definition, accountId)) }
-    catch (e) { setError(e instanceof Error && e.message === 'duplicate' ? t.nameError : t.failed) }
+    catch (e) { setError(e instanceof Error && e.message === 'duplicate' ? t.nameError : e instanceof Error && e.message.startsWith('“') ? e.message : t.failed) }
     finally { setBusy(false) }
   }
   return <div className="type-layout">
@@ -200,6 +204,7 @@ function DefinitionForm({ initial, t, accountId, onSaved }: {
         <div className="type-field-controls">
           <label>{t.fieldName}<input value={field.name} required onChange={event => update(id, { name: event.target.value })} /></label>
           <label>{t.kind}<select value={field.type} onChange={event => update(id, { type: event.target.value as CustomField['type'] })}>
+            {field.type === 'lookup' && <option value="lookup">Lookup</option>}
             {customFieldKinds.map((kind, pos) => <option key={kind} value={kind}>{t.kinds[pos]}</option>)}
           </select></label>
         </div>
@@ -259,7 +264,7 @@ function DocumentForm({ entry, records, accountId, t, onSaved }: {
   }
   return <form noValidate className="custom-document-form" onSubmit={event => { event.preventDefault(); void submit() }}>
     <p>{t.mode}</p>
-    {fields.map((field, index) => {
+    {fields.filter(field => field.type !== 'lookup').map((field, index) => {
       const issue = issues.find(item => item.field.name === field.name)
       const errorId = `${id}-${index}`
       const props = {
@@ -312,12 +317,16 @@ export function TypeDialog({ dialog, panel, locale, entries, builtins, records, 
   </dialog>
 }
 
-export function CustomDocumentCard({ record, onEdit }: { record: DocumentRecord; onEdit?: (field: Field) => void }) {
+export function CustomDocumentCard({ record, onEdit, lookups, locale }: {
+  record: DocumentRecord; onEdit?: (field: Field) => void; lookups?: LookupValues; locale?: 'ko' | 'en' | 'ja'
+}) {
   const custom = customDocumentDetails(record.fields)
   if (!custom) return null
   return <article className="document-card custom-document-card">
     <div className="document-view"><p className="document-kicker">{custom.definition.name}</p><h3>{documentTitle(record)}</h3>
       <dl>{custom.definition.fields.map(field => {
+        if (field.type === 'lookup') return <div key={field.name}><dt>{field.name}<LookupSource field={field} /></dt>
+          <dd><LookupValue result={lookups?.[field.name]} locale={locale} /></dd></div>
         const value = Object.hasOwn(custom.values, field.name) ? custom.values[field.name] : undefined
         return <div key={field.name}><dt>{onEdit ? <button type="button" className="revision-field"
           onClick={() => onEdit(field)}>{field.name}</button> : field.name}</dt>

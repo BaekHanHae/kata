@@ -1,3 +1,4 @@
+import { lookupFields, resolveLookup, type LookupValues } from './core/document-lookups'
 import { SavedTradeSources, TradeReviewForm } from './components/trade-review'
 import { calculatedTax, tradeType, usableTrade, type EvidenceBook } from './core/trade-review'
 import { ArrowUp, BookOpen, Braces, Calculator, ClipboardList, FileCheck, FileText, Link, Menu, Mic, Pin, Plus, Receipt, Search, Settings, X } from 'lucide-react'
@@ -24,7 +25,7 @@ import { firstExample, guideLabels, guideStateKey, secondExample, WorkOrderGuide
 import { ruleBasedCodec } from './core/codec'
 import { extractEstimate } from './core/estimate-codec'
 import { extractInvoice } from './core/invoice-codec'
-import { useCellSync } from './core/cell-sync'
+import { fetchDocumentLookups, useCellSync } from './core/cell-sync'
 import { customDefinitionType, customDocumentDetails, customDocumentType, latestDefinitions } from './core/custom-type'
 import { documentTitle } from './core/document-search'
 import { estimateReference, listVisibleDocuments, matchEstimate, MissingEstimateError, saveDocument, seedProjectOverview, type DocumentRecord } from './core/store'
@@ -299,6 +300,27 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
     }).catch(() => setReadFailed(true))
   }, [accountId])
   const cellSync = useCellSync(accountId, applySyncedDocuments)
+  const openLookup = [...messages].reverse().find(message =>
+    message.kind === 'saved-document' && lookupFields(message.record).fields.length > 0)
+  const lookupId = browse ? '*' : openLookup?.kind === 'saved-document' ? openLookup.record.id : undefined
+  const lookupOpening = browse ? undefined : openLookup?.id
+  const [remoteLookups, setRemoteLookups] = useState<Record<string, LookupValues>>({})
+  useEffect(() => {
+    if (!accountId || !cellSync.state.exists || !lookupId) return
+    const request = new AbortController()
+    void fetchDocumentLookups(lookupId, accountId, request.signal).then(values => {
+      if (!request.signal.aborted) setRemoteLookups(current => ({ ...current, ...values }))
+    }, () => { /* The local document snapshot remains available offline. */ })
+    return () => request.abort()
+  }, [accountId, boardView, browse, browseType, cellSync.state.exists, lookupId, lookupOpening, recent])
+
+  const lookupTypes = new Map(customTypes.map(({ definition }) => [definition.key, definition]))
+  const lookupTargets = new Map(recent.map(record => [record.id, record]))
+  function lookupsFor(record: DocumentRecord) {
+    if (!record.pendingRevision && Object.hasOwn(remoteLookups, record.id)) return remoteLookups[record.id]
+    const { fields, values } = lookupFields(record)
+    return Object.fromEntries(fields.map(field => [field.name, resolveLookup(field, values, id => lookupTargets.get(id), key => lookupTypes.get(key))]))
+  }
   const openSettings = (section: 'preferences' | 'account') => {
     settingsRef.current?.showModal()
     if (section === 'preferences') settingsRef.current?.querySelector('.settings-sheet')?.scrollTo(0, 0)
@@ -396,7 +418,7 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
     pendingSaves.current.add(id)
     try {
       const record = await saveDocument(kind, fields, accountId, {
-        id: message.saveId, candidate: { evidence }, selected, individual,
+        id: message.saveId, candidate: { evidence }, selected, individual, invoiceLookups: cellSync.state.invoiceLookups,
       })
       setRecent(items => [record, ...items.filter(item => item.id !== record.id)])
       setReadFailed(false)
@@ -526,7 +548,7 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
           if (message.kind === 'saved-document') {
             const record = message.record
             const cardProps = {
-              record, t, estimate: record.type === invoiceSchema.type_name
+              record, t, locale, lookups: lookupsFor(record), estimate: record.type === invoiceSchema.type_name
                 ? estimates.find(estimate => estimateReference(estimate) === record.fields.근거견적) : undefined,
               onViewChange: guide?.step === 2 && guide.recordId === record.id
                 ? (dataView: boolean) => observeGuideView(record.id, dataView) : undefined,
@@ -534,7 +556,7 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
             if (record.id === localSeedId) return <StoredDocumentCard key={message.id} {...cardProps} />
             return <RevisionPanel key={message.id} record={record} accountId={accountId}
               synced={!!cellSync.state.exists} locale={locale} records={visibleRecords} onSaved={onRevisionSaved}>
-              {onEdit => record.type === customDocumentType ? <CustomDocumentCard record={record} onEdit={onEdit} />
+              {onEdit => record.type === customDocumentType ? <CustomDocumentCard record={record} onEdit={onEdit} lookups={cardProps.lookups} locale={locale} />
                 : <><StoredDocumentCard {...cardProps} onEdit={onEdit} /><SavedTradeSources type={record.type} fields={record.fields} review={record.review} locale={locale} />
                   {record.type === invoiceSchema.type_name && record.review &&
                     <InvoicePayments key={record.id + ':' + (record.revisionId ?? 'base')} record={record}
@@ -625,7 +647,7 @@ function Workspace({ session, onSignedIn }: { session?: AuthSession | null; onSi
         <p>Enter to send · Shift + Enter for new line</p>
       </div>
       <TypeBoard key={currentBoardType.key} active={browse} type={currentBoardType} types={boardTypes} board={boardView}
-        records={boardRecords} allRecords={visibleRecords} accountId={accountId} locale={locale}
+        records={boardRecords} allRecords={visibleRecords} lookupsFor={lookupsFor} accountId={accountId} locale={locale}
         onType={key => { setBrowseType(key); setBoardView(false) }}
         onBoard={setBoardView} onMap={openMap}
         onClose={() => setBrowse(false)} onOpen={openDocument} onSaved={onRevisionSaved} />

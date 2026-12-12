@@ -1,4 +1,5 @@
 import { definitionError, type CustomDefinition } from './custom-type'
+import { lookupTargetField } from './lookup'
 import { resolvePackCoreType } from './library-type-ref'
 import { validate, type Field } from './validator'
 
@@ -106,10 +107,13 @@ function readPack(input: unknown) {
     names.add(normalized)
     for (const [index, field] of list(fields, path + '/fields', 1).entries()) {
       const at = `${path}/fields/${index}`
-      object(field, at, object(field, at).type === 'status' ? 'name type required values' : 'name type required')
+      const entry = object(field, at)
+      const extra = entry.type === 'status' ? ' values' : entry.type === 'lookup' ? ' lookup' : ''
+      object(field, at, 'name type required' + extra + (Object.hasOwn(entry, 'glass') ? ' glass' : ''))
+      if (entry.type === 'lookup') object(entry.lookup, at + '/lookup', 'ref_field target_type target_field')
     }
-    const problem = definitionError({ key, revision: rev, name, fields })
-    if (problem) bad(path + (problem === 'name' ? '/name' : '/fields'), 'type-definition')
+    const problem = definitionError({ key, revision: rev, name, fields }, undefined, true)
+    if (problem) bad(path + (problem === 'name' ? '/name' : '/fields'), ['name', 'field', 'choices'].includes(problem) ? 'type-definition' : problem)
     const targets = object(refTargets, path + '/refTargets')
     const refNames = (fields as Field[]).filter(field => field.type === 'ref').map(field => field.name)
     for (const field of new Set([...Object.keys(targets), ...refNames])) {
@@ -126,7 +130,7 @@ function readPack(input: unknown) {
 }
 
 export type LibraryPack = ReturnType<typeof readPack>
-type Resolved = { key: string; fields: readonly Field[]; pack?: LibraryPack; type?: Entry }
+type Resolved = { key: string; typeName: string; type_version?: number; fields: readonly Field[]; pack?: LibraryPack; type?: Entry }
 
 function cycle(graph: Map<string, { to: string; path: string }[]>) {
   const active = new Set<string>(), seen = new Set<string>()
@@ -172,7 +176,7 @@ export function inspectLibraryPack(pack: LibraryPack, installed: ReadonlyMap<str
       revision(ref.typeVersion, path + '/typeVersion')
       const schema = resolvePackCoreType(ref)
       if (!schema) bad(path, 'unknown-type')
-      return { key: `core:${schema.type_name}@${schema.type_version}`, fields: schema.fields }
+      return { key: `core:${schema.type_name}@${schema.type_version}`, typeName: schema.type_name, type_version: schema.type_version, fields: schema.fields }
     }
     if (scope !== 'local' && scope !== 'dependency') bad(path + '/scope', 'type-scope')
     const ref = object(input, path, scope === 'local' ? 'scope key revision' : 'scope pack key revision')
@@ -186,13 +190,13 @@ export function inspectLibraryPack(pack: LibraryPack, installed: ReadonlyMap<str
     }
     const type = target.types.get(key)
     if (!type || type.value.revision !== rev) bad(path, 'unknown-type')
-    return { key: `${packKey(target.id, target.version)}:${key}@${rev}`, fields: type.value.fields as Field[], pack: target, type }
+    return { key: `${packKey(target.id, target.version)}:${key}@${rev}`, typeName: key, fields: type.value.fields as Field[], pack: target, type }
   }
 
   function accepts(owner: Resolved, field: string, target: Resolved, path: string) {
     if (owner.fields.find(item => item.name === field)?.type !== 'ref') bad(path, 'reference-field')
     const declared = (owner.type?.value.refTargets as ObjectValue | undefined)?.[field]
-    const builtinTarget = owner.key === 'core:청구서@1' || owner.key === 'core:청구서@2'
+    const builtinTarget = owner.key.startsWith('core:청구서@')
       ? (['근거견적', '거래근거'].includes(field) ? '견적서' : undefined) : undefined
     const matches = declared ? resolve(declared, path, owner.pack).key === target.key
       : builtinTarget && target.key.startsWith(`core:${builtinTarget}@`)
@@ -200,7 +204,16 @@ export function inspectLibraryPack(pack: LibraryPack, installed: ReadonlyMap<str
   }
 
   for (const { value, path } of pack.types.values()) {
-    for (const [name, target] of Object.entries(value.refTargets as ObjectValue)) resolve(target, path + '/refTargets/' + pointer(name))
+    const targets = new Map(Object.entries(value.refTargets as ObjectValue)
+      .map(([name, target]) => [name, resolve(target, path + '/refTargets/' + pointer(name))]))
+    for (const [index, field] of (value.fields as Field[]).entries()) {
+      if (field.type !== 'lookup' || !field.lookup) continue
+      const { ref_field, target_type, target_field } = field.lookup
+      const target = targets.get(ref_field)
+      if (target?.typeName !== target_type || !lookupTargetField(target_type, target_field, target)) {
+        bad(`${path}/fields/${index}/lookup`, `“${ref_field}” 참조 대상에 가져올 칸 “${target_field}”이(가) 없습니다.`)
+      }
+    }
   }
   for (const { value, path } of pack.skins.values()) inspectSkin(value, path, resolve(value.targetType, path + '/targetType'))
   for (const { value, path } of pack.chains.values()) inspectChain(value, path, pack.skins, resolve, accepts)
@@ -214,6 +227,7 @@ export function inspectLibraryPack(pack: LibraryPack, installed: ReadonlyMap<str
       const at = path + '/values/' + pointer(field)
       const definition = schema.fields.find(item => item.name === field)
       if (!definition) bad(at, 'unknown-field')
+      if (definition.type === 'lookup') bad(at, 'Lookup fields are read-only')
       if (definition.type !== 'ref') return [field, value]
       const example = object(value, at, 'example')
       const key = string(example.example, at + '/example', idPattern)

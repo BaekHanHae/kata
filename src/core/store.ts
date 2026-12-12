@@ -1,3 +1,4 @@
+import { lookupInvoiceSchema } from './builtin-types'
 import { codecCandidate, codecConfirmation, codecDraftReview, type CodecDraftReview } from './codec-review'
 import { codecSubmissionV2, validateCodecSubmission, type CodecSubmissionPin } from './codec-submission'
 import { pluginCatalog, xlsxRelease } from './plugin-store'
@@ -156,7 +157,7 @@ export async function searchDocuments(query: SearchQuery, accountId?: string) {
   return searchEntries(entries, query)
 }
 
-export type LocalApproval = { candidate: Candidate; selected: string[]; individual: string[]; id?: string; version?: string }
+export type LocalApproval = { candidate: Candidate; selected: string[]; individual: string[]; id?: string; version?: string; invoiceLookups?: boolean }
 export type GuestCodecDraft = { id: string; type: string; fields: Candidates; candidate: Candidate; codec: CodecDraftReview; version: string }
 
 function guestCodecGrant(): CodecSubmissionPin {
@@ -225,8 +226,11 @@ export async function confirmGuestCodecDraft(draft: GuestCodecDraft, additional:
 
 export async function saveDocument(kind: DraftType, candidates: Candidates, accountId?: string,
   approval?: LocalApproval, codecDraft?: GuestCodecDraft): Promise<DocumentRecord> {
-  const schema = draftSchemas[kind]
-  if (!approval || validate(schema.fields, candidates).length) throw new Error('Invalid or unconfirmed document')
+  const schema = kind === 'invoice' && approval?.invoiceLookups ? lookupInvoiceSchema : draftSchemas[kind]
+  const validationSchema = kind === 'invoice' ? lookupInvoiceSchema : schema
+  const issues = validate(validationSchema.fields, candidates)
+  if (issues.some(issue => issue.code === 'read-only')) throw new Error('Lookup fields are read-only')
+  if (!approval || issues.length) throw new Error('Invalid or unconfirmed document')
   const fields = Object.fromEntries(schema.fields.filter(({ name }) => name in candidates)
     .map(({ name }) => [name, candidates[name]]))
   if (tradeType(schema.type_name)) {
@@ -429,13 +433,15 @@ export async function saveRevision(document: DocumentRecord, snapshot: Candidate
 }
 
 export async function saveCustomDefinition(definition: CustomDefinition, accountId?: string) {
-  const problem = definitionError(definition)
+  let problem = definitionError(definition, undefined, true)
   if (problem) throw new Error(problem)
   let saved: DocumentRecord | undefined
   await transaction('readwrite', tx => {
     const request = tx.objectStore(storeName).getAll()
     request.onsuccess = () => {
       const types = latestDefinitions(request.result)
+      problem = definitionError(definition, key => types.find(item => item.definition.key === key)?.definition)
+      if (problem) return
       if (types.some(item => item.definition.key !== definition.key
         && normalizedName(item.definition.name) === normalizedName(definition.name))) return
       const revision = (types.find(item => item.definition.key === definition.key)?.definition.revision ?? 0) + 1
@@ -444,7 +450,7 @@ export async function saveCustomDefinition(definition: CustomDefinition, account
     }
     return request
   }, accountId)
-  if (!saved) throw new Error('duplicate')
+  if (!saved) throw new Error(problem ?? 'duplicate')
   return saved
 }
 

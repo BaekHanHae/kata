@@ -1,5 +1,5 @@
 import { transferSupport } from './codec-support'
-import { findBuiltinType } from './builtin-types'
+import { findBuiltinType, lookupInvoiceSchema } from './builtin-types'
 import { buildReview, confirmedTrade, reviewVersion, stable, tradeValues, usableTrade, validBook, validReview,
   type EvidenceBook } from './trade-review'
 import type { DocumentRecord } from './store'
@@ -46,8 +46,9 @@ export type ExchangeAuthority = {
   disclosure(document: DocumentRecord): Promise<{ fields: string[]; evidence: string[] }>
 }
 
-function eligible(document: DocumentRecord | undefined): document is DocumentRecord & { type: TransferType } {
-  return !!document && document.typeVersion !== undefined && supported(document.type, document.typeVersion) && !document.pendingRevision
+export function canExchangeDocument(document: DocumentRecord | undefined): document is DocumentRecord & { type: TransferType } {
+  return !!document && document.typeVersion !== undefined && (supported(document.type, document.typeVersion) ||
+    document.type === lookupInvoiceSchema.type_name && document.typeVersion === lookupInvoiceSchema.type_version) && !document.pendingRevision
     && usableTrade(document.type, document.fields, document.review)
 }
 
@@ -116,7 +117,7 @@ export function documentExchange(store: ExchangeStore, authority: ExchangeAuthor
       const id = local?.localId
       if (!id) { blocked.push(field); continue }
       const [root, snapshot] = await Promise.all([store.readDocument(id), store.readDocument(id, local.localRevision)])
-      if (!eligible(root) || !eligible(snapshot) || snapshot.review?.version !== local.localVersion) {
+      if (!canExchangeDocument(root) || !canExchangeDocument(snapshot) || snapshot.review?.version !== local.localVersion) {
         blocked.push(field)
         continue
       }
@@ -134,7 +135,7 @@ export function documentExchange(store: ExchangeStore, authority: ExchangeAuthor
     const [{ state }, invitation, source, head] = await Promise.all([
       store.read(), authority.invite(code), store.readDocument(id, revision), store.readDocument(id),
     ])
-    if (!eligible(source) || !eligible(head) || !source.review
+    if (!canExchangeDocument(source) || !canExchangeDocument(head) || !source.review
       || !validReview(source.review, tradeValues(source.type, source.fields))
       || source.review.version !== await reviewVersion(source.fields)) throw new Error('not-confirmed')
     const peer = invitation.to
@@ -158,7 +159,7 @@ export function documentExchange(store: ExchangeStore, authority: ExchangeAuthor
         const pin = ['근거견적', '거래근거', '견적개정'].includes(field.name)
           ? (typeof source.fields.견적개정 === 'string' ? source.fields.견적개정.slice(4) : 'base') : 'base'
         const snapshot = await store.readDocument(root, pin)
-        if (!eligible(snapshot)) throw new Error('invalid-reference')
+        if (!canExchangeDocument(snapshot)) throw new Error('invalid-reference')
         const received = state.incoming.find(item => item.localId === root && item.status === 'confirmed'
           && item.peer.address === peer.address && item.localVersion === snapshot.review?.version
           && (item.localRevision ?? 'base') === pin)
@@ -255,7 +256,7 @@ export function documentExchange(store: ExchangeStore, authority: ExchangeAuthor
         const invitation = await authority.invite(entry.invite)
         if (invitation.revoked || invitation.expiresAt <= now()) throw new Error('invite-unavailable')
         const source = await store.readDocument(entry.localId!, entry.localRevision)
-        if (!eligible(source) || !eligible(await store.readDocument(source.id))) throw new Error('not-confirmed')
+        if (!canExchangeDocument(source) || !canExchangeDocument(await store.readDocument(source.id))) throw new Error('not-confirmed')
         const permit = await authority.disclosure(source)
         if ([...Object.keys(entry.document.fields), ...Object.keys(entry.document.refs)].some(name => !permit.fields.includes(name))
           || Object.keys(entry.document.observations).some(name => !permit.evidence.includes(name))) throw new Error('field-not-approved')

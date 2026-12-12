@@ -1,3 +1,11 @@
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { LookupValue } from '../src/components/document-lookups'
+import { StoredDocumentCard } from '../src/components/work-order'
+import { TypeBoard } from '../src/components/type-board'
+import { lookupInvoiceSchema } from '../src/core/builtin-types'
+import { definitionError } from '../src/core/custom-type'
+import { fieldIssues, readDocumentLookups } from '../server/cell-documents'
 import { profileStep } from './cpu-profile-probe'
 import { activatePlugin, deactivatePlugin, issuePluginCredential, listPluginAttempts, listPlugins, readPluginScope, registerPlugin } from '../server/cell-plugins'
 import { pluginCatalog, reviewChecks, validateManifest } from '../src/core/plugin-store'
@@ -69,7 +77,7 @@ function cloudToLocal({ id, type, fields, created_at, updated_at, review, typeVe
   return { id, type, fields, createdAt: created_at, updatedAt: updated_at, review, typeVersion }
 }
 
-async function isolatedCell() {
+async function isolatedCell(provision = false) {
   const db = new DatabaseSync(':memory:')
   let fail = false
   const cell = openCell({ LOCAL_CELLS_DB: {
@@ -88,8 +96,8 @@ async function isolatedCell() {
       } catch (error) { db.exec('ROLLBACK'); throw error }
     },
   } }, 'local_' + 'f'.repeat(48))
-  await initializeCell(cell)
-  return { cell, interrupt: () => { fail = true } }
+  await initializeCell(cell, provision)
+  return { cell, db, interrupt: () => { fail = true } }
 }
 
 test('R1 confirmed invoice reopens with item, tax, and calculation evidence; legacy stays unknown', async () => {
@@ -834,4 +842,176 @@ test('P1-3 audits XLSX normal, empty cell, and retry against the registered v1 M
   const reopened = (await readTypedDocuments(cell, '청구서', billDoc.id)).document
   assert.equal(reopened?.fields.근거견적, 'doc:' + normal)
   assert.equal(reopened?.review?.fields.합계.value, '66000')
+})
+
+async function lookupFixture(provision = true) {
+  const { cell, db } = await isolatedCell(provision)
+  const estimate = { ...quote, 거래처: 'STNet', 항목: [{ 품목: 'Part', 수량: 2, 단가: 4000 }], 소비세: 800 }
+  const estimateRecord = await reviewed('견적서', estimate, 'lookup-quote')
+  assert.equal((await pushDocuments(cell, [estimateRecord]))[0].status, 'inserted')
+  const fields = { ...invoice(estimateRecord.id), 거래처: 'STNet', 항목: estimate.항목, 소비세: 800 }
+  const approval = approved('청구서', fields)
+  return { cell, db, estimate, estimateRecord, fields, approval }
+}
+
+async function confirmLookupInvoice(f: Awaited<ReturnType<typeof lookupFixture>>) {
+  const id = await proposeDraft(f.cell, '청구서', f.fields, submitter, f.approval.candidate, f.approval.id)
+  const [draft] = await listDrafts(f.cell)
+  const result = await confirmDraft(f.cell, id, actor, draft.version, f.approval.selected, [])
+  assert.equal(result.outcome, 'confirmed', JSON.stringify(result))
+  return result.document
+}
+
+test('LOOKUP 1: invoice detail and glass cards display live values with a read-only source label', async t => {
+  const f = await lookupFixture()
+  const document = await confirmLookupInvoice(f)
+  assert.equal(document.typeVersion, 3)
+  const detail = (await readTypedDocuments(f.cell, '청구서', document.id)).document
+  const cardValues = (await readDocumentLookups(f.cell))[document.id]
+  assert.ok(detail && 'lookups' in detail)
+  assert.deepEqual(detail.lookups, {
+    견적거래처: { state: 'value', value: 'STNet' }, 견적합계: { state: 'value', value: '8800', format: 'yen' },
+  })
+  assert.deepEqual(cardValues, detail.lookups)
+  assert.deepEqual((await readDocumentLookups(f.cell, document.id))[document.id], detail.lookups)
+  t.diagnostic(JSON.stringify({ initial: detail.lookups }))
+  const record = cloudToLocal(document)
+  const labels = { workOrder: '', projectOverview: '', estimate: '', invoice: '청구서', documentView: '', dataView: '',
+    passed: '', calculated: '', computedValue: '', expired: '', overdue: '', missingReference: '' }
+  const markup = renderToStaticMarkup(createElement(StoredDocumentCard, {
+    record, t: labels, lookups: detail.lookups, onEdit: () => undefined,
+  }))
+  assert.match(markup, /견적거래처<small class="lookup-source">↗ 근거견적<\/small><\/th><td>STNet/)
+  assert.match(markup, /견적합계<small class="lookup-source">↗ 근거견적<\/small><\/th><td>¥8,800/)
+  assert.doesNotMatch(markup, /<button[^>]*>견적(?:거래처|합계)/)
+  const type = { key: '청구서', name: '청구서', fields: lookupInvoiceSchema.fields }
+  for (const board of [false, true]) {
+    const boardMarkup = renderToStaticMarkup(createElement(TypeBoard, {
+      active: true, locale: 'ko', type, types: [type], records: [record], allRecords: [record], board,
+      lookupsFor: () => cardValues, onType() {}, onClose() {}, onOpen() {}, onSaved() {}, onBoard() {}, onMap() {},
+    }))
+    assert.match(boardMarkup, /견적거래처 <b>STNet<\/b>/)
+    assert.match(boardMarkup, /견적합계 <b>¥8,800<\/b>/)
+  }
+  const archive = createCellArchive((await pullDocuments(f.cell)).map(cloudToLocal))
+  assert.ok(archive.types.some(schema => schema.type_name === '청구서' && schema.type_version === 3))
+  assert.ok(archive.documents.every(doc => !Object.hasOwn(doc.fields, '견적합계')))
+  f.db.close()
+})
+
+test('LOOKUP 2: a new estimate revision updates the lookup without changing the stored invoice', async t => {
+  const f = await lookupFixture()
+  const document = await confirmLookupInvoice(f)
+  const before = await findDocument(f.cell, document.id)
+  const fields = { ...f.estimate, 거래처: 'STNet 개정' }
+  const owner = account()
+  const root = cloudToLocal(f.estimateRecord)
+  await cacheDocuments(owner, [root])
+  const approval = approved('견적서', fields)
+  await saveRevision(root, fields, undefined, owner, undefined, approval)
+  const [revision] = await pendingRevisions(owner)
+  const [saved] = await pushDocuments(f.cell, [localToCloud(revision)])
+  assert.equal(saved.status, 'inserted', JSON.stringify(saved))
+  const values = (await readDocumentLookups(f.cell, document.id))[document.id]
+  assert.deepEqual(values.견적거래처, { state: 'value', value: 'STNet 개정' })
+  assert.deepEqual(await findDocument(f.cell, document.id), before)
+  t.diagnostic(JSON.stringify({ revised: values }))
+  f.db.close()
+})
+
+test('LOOKUP 3: missing target and removed target field differ from an empty value', async t => {
+  const f = await lookupFixture()
+  const document = await confirmLookupInvoice(f)
+  const table = f.cell.table('types')
+  const [row] = await f.cell.rows(`SELECT schema FROM ${table} WHERE name = '견적서' AND version = 2`)
+  const schema = JSON.parse(String(row.schema))
+  schema.fields = schema.fields.filter((field: { name: string }) => field.name !== '거래처')
+  await f.cell.batch([{ sql: `UPDATE ${table} SET schema = ? WHERE name = '견적서' AND version = 2`,
+    params: [JSON.stringify(schema)] }])
+  const removed = (await readDocumentLookups(f.cell, document.id))[document.id]
+  assert.deepEqual(removed.견적거래처, { state: 'missing' })
+  assert.deepEqual(removed.견적합계, { state: 'value', value: '8800', format: 'yen' })
+  await f.cell.batch([{ sql: `UPDATE ${f.cell.table('documents')} SET fields = json_set(fields, '$.근거견적', ?) WHERE id = ?`,
+    params: ['doc:missing-quote', document.id] }])
+  const missing = (await readDocumentLookups(f.cell, document.id))[document.id]
+  assert.deepEqual(missing, { 견적거래처: { state: 'missing' }, 견적합계: { state: 'missing' } })
+  const render = (result: typeof missing[string]) => renderToStaticMarkup(createElement(LookupValue, { result }))
+  assert.match(render(missing.견적거래처), /참조 없음/)
+  assert.equal(render({ state: 'empty' }), '—')
+  t.diagnostic(JSON.stringify({ targetFieldRemoved: removed, missingReference: missing, label: '참조 없음' }))
+  f.db.close()
+})
+
+test('LOOKUP 4: reinitializing an existing cell leaves its type catalog and invoice untouched', async () => {
+  const f = await lookupFixture(false)
+  const document = await confirmLookupInvoice(f)
+  const sql = `SELECT * FROM ${f.cell.table('types')} ORDER BY name, version`
+  const catalog = await f.cell.rows(sql)
+  const before = await findDocument(f.cell, document.id)
+  await initializeCell(f.cell, true)
+  assert.deepEqual(await f.cell.rows(sql), catalog)
+  assert.deepEqual(await findDocument(f.cell, document.id), before)
+  assert.equal(document.typeVersion, 2)
+  assert.deepEqual(await readDocumentLookups(f.cell, document.id), {})
+  f.db.close()
+})
+
+for (const [label, ref, target, message] of [
+  ['unknown ref_field', '없는참조', '거래처', /참조 칸 “없는참조”이\(가\) 없습니다/],
+  ['non-ref source', '제목', '거래처', /“제목”은\(는\) 참조\(ref\) 칸이어야 합니다/],
+  ['unknown target_field', '근거견적', '없는칸', /가져올 칸 “없는칸”이\(가\) 없습니다/],
+] as const) {
+  test(`LOOKUP 5: type validation rejects ${label} with a field-specific message`, () => {
+    const definition = { key: 'lookup-validation', revision: 1, name: '견적 요약', fields: [
+      { name: '제목', type: 'word', required: false }, { name: '근거견적', type: 'ref', required: false },
+      { name: '이름', type: 'lookup', required: false, lookup: { ref_field: ref, target_type: '견적서', target_field: target } },
+    ] }
+    assert.match(definitionError(definition) ?? '', message)
+    assert.match(fieldIssues('사용자 정의 타입', { 정의: definition })[0].message, message)
+  })
+}
+
+test('LOOKUP 6: draft submission rejects supplied lookup values and clean confirmation stores only source fields', async () => {
+  const f = await lookupFixture()
+  const spoofed = { ...f.fields, 견적거래처: 'spoofed', 견적합계: null }
+  assert.deepEqual(fieldIssues('청구서', spoofed).map(issue => [issue.field, issue.code]),
+    [['견적거래처', 'read-only'], ['견적합계', 'read-only']])
+  await assert.rejects(proposeDraft(f.cell, '청구서', spoofed, submitter,
+    f.approval.candidate, f.approval.id), /Lookup fields are read-only/)
+  assert.deepEqual(await listDrafts(f.cell), [])
+  assert.equal(await findDocument(f.cell, f.approval.id), undefined)
+  const document = await confirmLookupInvoice(f)
+  const stored = await findDocument(f.cell, document.id)
+  assert.ok(stored)
+  assert.ok(!Object.hasOwn(stored.fields, '견적거래처') && !Object.hasOwn(stored.fields, '견적합계'))
+  f.db.close()
+})
+
+test('LOOKUP 1 and 3: a custom lookup follows a typed in-cell reference and detects a removed target field', async () => {
+  const { cell, db } = await isolatedCell()
+  const definition = { key: 'lookup-target', revision: 1, name: '대상', fields: [
+    { name: '표시명', type: 'word', required: false },
+  ] }
+  const source = { key: 'lookup-source', revision: 1, name: '출처', fields: [
+    { name: '대상', type: 'ref', required: true },
+    { name: '대상이름', type: 'lookup', glass: true, required: false,
+      lookup: { ref_field: '대상', target_type: definition.key, target_field: '표시명' } },
+  ] }
+  const custom = (id: string, type: string, fields: Candidates) => ({
+    id, type, fields, typeVersion: 1, created_at: time, updated_at: time,
+  })
+  const form = (id: string, schema: unknown) => custom(id, '사용자 정의 타입', { 정의: schema })
+  const instance = (id: string, schema: unknown, formId: string, values: Candidates) =>
+    custom(id, '사용자 정의 문서', { 타입정의: 'doc:' + formId, 정의: schema, 값: values })
+  const target = form('target-type', definition)
+  const owner = form('source-type', source)
+  const targetDoc = instance('target-doc', definition, target.id, { 표시명: '원본 값' })
+  const record = instance('source-doc', source, owner.id, { 대상: 'doc:' + targetDoc.id })
+  const saved = await pushDocuments(cell, [target, owner, targetDoc, record])
+  assert.deepEqual(saved.map(item => item.status), ['inserted', 'inserted', 'inserted', 'inserted'], JSON.stringify(saved))
+  assert.deepEqual((await readDocumentLookups(cell))[record.id], { 대상이름: { state: 'value', value: '원본 값' } })
+  const revised = form('revised-target-type', { ...definition, revision: 2, fields: [{ ...definition.fields[0], name: '새이름' }] })
+  assert.equal((await pushDocuments(cell, [revised]))[0].status, 'inserted')
+  assert.deepEqual((await readDocumentLookups(cell, record.id))[record.id], { 대상이름: { state: 'missing' } })
+  db.close()
 })

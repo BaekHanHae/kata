@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8">
+<title>기준 화면 — SHEET-LOOKUP-1 청구서 상세 룩업 칸</title>
+<style>
+body{font-family:-apple-system,"Hiragino Sans",sans-serif;background:#f4f4f2;margin:0;padding:32px;color:#1c1c1a}
+.frame{width:390px;margin:0 auto;background:#fff;border:1px solid #ddd;border-radius:16px;padding:20px 22px}
+h1{font-size:19px;margin:0 0 2px}.sub{font-size:12px;color:#888;margin-bottom:16px}
+.row{display:flex;justify-content:space-between;padding:9px 0;border-bottom:1px solid #eee;font-size:14px}
+.k{color:#666}.v{font-weight:600;text-align:right}
+.lookup .v{color:#14532d}
+.src{font-size:10px;color:#2f7d4f;border:1px solid #bfe3cd;border-radius:8px;padding:1px 6px;margin-left:6px;vertical-align:2px}
+.note{width:390px;margin:14px auto 0;font-size:12px;color:#555;line-height:1.7}
+.broken{color:#b45309}
+</style></head><body>
+<div class="frame">
+<h1>청구서 — 개발서 만들어</h1><div class="sub">문서 상세 · 390px 기준</div>
+<div class="row"><span class="k">건명</span><span class="v">개발서 만들어</span></div>
+<div class="row"><span class="k">거래처</span><span class="v">STNet</span></div>
+<div class="row"><span class="k">청구일</span><span class="v">2026-12-12</span></div>
+<div class="row"><span class="k">상태</span><span class="v">발행됨</span></div>
+<div class="row"><span class="k">근거견적</span><span class="v">개발서 만들어 (견적서)</span></div>
+<div class="row lookup"><span class="k">견적거래처<span class="src">↗ 근거견적</span></span><span class="v">STNet</span></div>
+<div class="row lookup"><span class="k">견적합계<span class="src">↗ 근거견적</span></span><span class="v">¥8,800</span></div>
+<div class="row lookup"><span class="k">견적담당<span class="src">↗ 근거견적</span></span><span class="v broken">참조 없음</span></div>
+</div>
+<div class="note">
+주석: ① 룩업 칸은 일반 칸과 같은 행, 칸 이름 옆 출처 라벨(↗ 참조 칸 이름)로 파생 값임을 표시.
+② 편집 화면에서는 입력 필드로 나타나지 않음(표시만). ③ 참조 대상 삭제 시 빈 값이 아니라 "참조 없음".
+④ glass:true 룩업 칸은 목록·보드에도 동일 노출.
+</div>
+</body></html>

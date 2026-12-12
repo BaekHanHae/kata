@@ -1,11 +1,13 @@
 import { requireBuiltinType } from './builtin-types'
 
-export type FieldType = 'word' | 'person' | 'date' | 'status' | 'list' | 'ref' | 'text' | 'items' | 'number' | 'object'
+export type FieldType = 'word' | 'person' | 'date' | 'status' | 'list' | 'ref' | 'text' | 'items' | 'number' | 'object' | 'lookup'
 export type Field = {
   name: string
   type: FieldType
   required: boolean
   values?: readonly string[]
+  glass?: boolean
+  lookup?: { ref_field: string; target_type: string; target_field: string }
 }
 
 export const workOrderSchema = requireBuiltinType('작업지시', 1)
@@ -24,7 +26,7 @@ type ItemIssue = { index: number; part: keyof EstimateItem | 'format' }
 export type Candidates = Record<string, unknown>
 export type FieldIssue = {
   field: Field
-  code: 'required' | 'type' | 'status' | 'word' | 'reference'
+  code: 'required' | 'type' | 'status' | 'word' | 'reference' | 'read-only'
   items?: ItemIssue[]
 }
 
@@ -50,6 +52,10 @@ export function isIsoDate(value: string): boolean {
 export function validate(fields: readonly Field[], candidates: Candidates): FieldIssue[] {
   const issues: FieldIssue[] = []
   for (const field of fields) {
+    if (field.type === 'lookup') {
+      if (Object.hasOwn(candidates, field.name)) issues.push({ field, code: 'read-only' })
+      continue
+    }
     const value = Object.hasOwn(candidates, field.name) ? candidates[field.name] : undefined
     const empty = value == null || (typeof value === 'string' && !value.trim())
       || (Array.isArray(value) && value.length === 0)

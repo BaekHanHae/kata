@@ -93,7 +93,7 @@ export async function startCell(env: CellEnv, userId: string) {
   const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(userId))
   const key = Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('').slice(0, 48)
   const id = env.LOCAL_CELLS_DB ? `local_${key}` : await cloudDatabase(env, `kata-cell-${key}`)
-  await initializeCell(openCell(env, id))
+  await initializeCell(openCell(env, id), true)
   const inserted = await registry(env).insert(cells).values({
     userId, cellDbId: id, createdAt: new Date(),
   }).onConflictDoNothing({ target: cells.userId }).returning({ user: cells.userId })

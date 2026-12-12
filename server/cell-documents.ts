@@ -1,12 +1,14 @@
+import { lookupFields, resolveLookup, type LookupValues } from '../src/core/document-lookups'
+import { lookupReference } from '../src/core/lookup'
 import { invoiceMoneyIssue } from '../src/core/invoice-money'
 import { invoiceMoneySnapshot } from './invoice-payments'
-import { findBuiltinType } from '../src/core/builtin-types'
+import { findBuiltinType, lookupInvoiceSchema } from '../src/core/builtin-types'
 import { prepareArchiveImport } from '../src/core/cell-archive'
 import { cellEvidence, cellEvidenceIssue, confirmedTrade, taxIssue, reviewVersion, tradeType, tradeValues, usableTrade, validReview } from '../src/core/trade-review'
 import { tradeIssue } from '../src/core/trade-relations'
 import { canonicalFields, dependencyOrder, documentRefs, recordRefs, localSeedId, type CloudDocument, type PushResult } from '../src/core/sync-documents'
-import { estimateSchema, invoiceSchema, validate } from '../src/core/validator'
-import { customDefinitionType, customDocumentType, customRecordIssues } from '../src/core/custom-type'
+import { estimateSchema, invoiceSchema, validate, type Field } from '../src/core/validator'
+import { customDefinitionType, customDocumentType, customRecordIssues, definitionError, latestDefinitions } from '../src/core/custom-type'
 import { revisionData, revisionRecordIssues, revisionTransitionIssue, revisionType } from '../src/core/revision'
 import type { DocumentRecord } from '../src/core/store'
 import type { CellDatabase } from './cell-storage'
@@ -104,7 +106,7 @@ export function decode(value: unknown): CloudDocument | string {
 export type DocumentIssue = { field: string | null; code: string; message: string }
 
 export function fieldIssues(type: string, fields: unknown): DocumentIssue[] {
-  const schema = findBuiltinType(type)
+  const schema = type === lookupInvoiceSchema.type_name ? lookupInvoiceSchema : findBuiltinType(type)
   if (!schema) return [{ field: null, code: 'type', message: 'Unsupported document type' }]
   if (!isRecord(fields)) return [{ field: null, code: 'type', message: 'Fields must be an object' }]
   if (new TextEncoder().encode(JSON.stringify(fields)).length > maxFieldBytes) {
@@ -118,6 +120,7 @@ export function fieldIssues(type: string, fields: unknown): DocumentIssue[] {
   }
   for (const { field, code, items } of validate(schema.fields, fields)) {
     const message = code === 'required' ? 'This field is required'
+      : code === 'read-only' ? 'Lookup fields are read-only'
       : code === 'status' ? `Expected one of: ${field.values?.join(', ')}`
       : code === 'word' ? 'Expected a short phrase of at most 40 characters'
       : `Expected a valid ${field.type} value`
@@ -125,7 +128,9 @@ export function fieldIssues(type: string, fields: unknown): DocumentIssue[] {
       ? items.map(item => `Item ${item.index + 1}: invalid ${item.part}`).join('; ') : message })
   }
   for (const field of customRecordIssues(type, fields)) {
-    issues.push({ field, code: 'type', message: 'Invalid custom definition or value' })
+    const problem = field === '정의' ? definitionError(fields.정의, undefined, true) : undefined
+    issues.push({ field, code: 'type', message: problem && !['name', 'field', 'choices'].includes(problem)
+      ? problem : 'Invalid custom definition or value' })
   }
   if (type === revisionType) {
     for (const field of revisionRecordIssues(fields)) issues.push({ field, code: 'type', message: 'Invalid revision snapshot' })
@@ -133,8 +138,22 @@ export function fieldIssues(type: string, fields: unknown): DocumentIssue[] {
   return issues
 }
 
+async function cellCustomTypes(cell: CellDatabase) {
+  const rows = await cell.rows(`SELECT ${columns} FROM ${cell.table('documents')} WHERE type = ?`, [customDefinitionType])
+  return new Map(latestDefinitions(rows.map(row => {
+    const doc = parseRow(row)
+    return { ...doc, createdAt: doc.created_at, updatedAt: doc.updated_at }
+  })).map(({ definition }) => [definition.key, definition]))
+}
+
 export async function referenceIssues(cell: CellDatabase, type: string, fields: CloudDocument['fields']) {
   const issues: DocumentIssue[] = []
+  if (type === customDefinitionType && isRecord(fields.정의) && Array.isArray(fields.정의.fields)
+    && fields.정의.fields.some(field => field?.type === 'lookup')) {
+    const definitions = await cellCustomTypes(cell)
+    const problem = definitionError(fields.정의, key => definitions.get(key))
+    if (problem) issues.push({ field: '정의', code: 'type', message: problem })
+  }
   for (const ref of documentRefs(type, fields)) {
     const [target] = await cell.rows(`SELECT type, fields FROM ${cell.table('documents')} WHERE id = ?`, [ref.to])
     const revision = type === revisionType ? revisionData(fields) : undefined
@@ -184,26 +203,74 @@ export async function tradeReferenceIssue(cell: CellDatabase, document: CloudDoc
     new Map(targets.map(target => [target.id, target])), prior)
 }
 
-export async function readTypedDocuments(cell: CellDatabase, type: string, id?: string, after?: string, limit = 50) {
+export async function cellHasInvoiceLookups(cell: CellDatabase) {
+  const [row] = await cell.rows(`SELECT 1 FROM ${cell.table('types')} WHERE name = ? AND version = ?`,
+    [lookupInvoiceSchema.type_name, String(lookupInvoiceSchema.type_version)])
+  return !!row
+}
+
+function latestDocumentsSql(cell: CellDatabase) {
   const table = cell.table('documents')
-  const latest = `SELECT d.id, d.type,
-    CASE WHEN d.type IN ('견적서', '청구서') AND json_type(head.fields, '$._kataReview') = 'object'
-      THEN 2 ELSE d.type_version END AS type_version,
-    CASE WHEN head.id IS NULL THEN d.fields
-    ELSE json_set(json_extract(head.fields, '$.값'), '$._kataReview', json_extract(head.fields, '$._kataReview')) END AS fields,
-    d.created_at, COALESCE(head.updated_at, d.updated_at) AS updated_at
+  const types = cell.table('types')
+  return `SELECT latest.*, t.schema FROM (
+    SELECT d.id, d.type,
+      CASE WHEN d.type IN ('견적서', '청구서') AND json_type(head.fields, '$._kataReview') = 'object'
+        THEN MAX(2, d.type_version) ELSE d.type_version END AS type_version,
+      CASE WHEN head.id IS NULL THEN d.fields
+      ELSE json_set(json_extract(head.fields, '$.값'), '$._kataReview', json_extract(head.fields, '$._kataReview')) END AS fields,
+      d.created_at, COALESCE(head.updated_at, d.updated_at) AS updated_at
     FROM ${table} AS d LEFT JOIN ${table} AS head ON head.id = (
       SELECT r.id FROM ${table} AS r WHERE r.type = ? AND json_extract(r.fields, '$.원본') = 'doc:' || d.id
       ORDER BY json_extract(r.fields, '$.차수') DESC, r.updated_at DESC, r.id DESC LIMIT 1
-    )`
-  if (id) {
-    const [row] = await cell.rows(`${latest} WHERE d.type = ? AND d.id = ?`, [revisionType, type, id])
-    const document = row ? parseRow(row) : undefined
-    return { document: document && usableTrade(document.type, document.fields, document.review) ? document : null }
+    )) AS latest JOIN ${types} AS t ON t.name = latest.type AND t.version = latest.type_version`
+}
+
+function parseLookupRow(row: Record<string, unknown>) {
+  return { ...parseRow(row), schema: JSON.parse(String(row.schema)) as { fields: Field[]; type_version: number } }
+}
+
+async function documentLookups(cell: CellDatabase, sources: ReturnType<typeof parseLookupRow>[]) {
+  const declarations = sources.flatMap(source => {
+    const { fields, values } = lookupFields(source)
+    return fields.length ? [{ id: source.id, fields, values }] : []
+  })
+  const ids = [...new Set(declarations.flatMap(({ fields, values }) => fields.flatMap(field => {
+    const ref = lookupReference(field, values)
+    return typeof ref === 'string' && ref.startsWith('doc:') ? [ref.slice(4)] : []
+  })))]
+  const targets = new Map<string, ReturnType<typeof parseLookupRow>>()
+  for (let start = 0; start < ids.length; start += 90) {
+    const batch = ids.slice(start, start + 90)
+    const rows = await cell.rows(`${latestDocumentsSql(cell)} WHERE latest.id IN (${batch.map(() => '?').join(', ')})`,
+      [revisionType, ...batch])
+    for (const row of rows) targets.set(String(row.id), parseLookupRow(row))
   }
-  const rows = await cell.rows(`${latest} WHERE d.type = ? AND d.id > ? ORDER BY d.id LIMIT ?`,
-    [revisionType, type, after ?? '', String(limit + 1)])
-  return { documents: rows.slice(0, limit).map(parseRow).filter(document => usableTrade(document.type, document.fields, document.review)), next: rows.length > limit ? String(rows[limit - 1].id) : null }
+  const definitions = [...targets.values()].some(target => target.type === customDocumentType)
+    ? await cellCustomTypes(cell) : undefined
+  return Object.fromEntries(declarations.map(({ id, fields, values }) => [id,
+    Object.fromEntries(fields.map(field => [field.name, resolveLookup(field, values, ref => targets.get(ref), key => definitions?.get(key))])) as LookupValues]))
+}
+
+export async function readDocumentLookups(cell: CellDatabase, id?: string) {
+  const rows = await cell.rows(`SELECT * FROM (${latestDocumentsSql(cell)}) AS source
+    WHERE ${id ? 'source.id = ? AND ' : ''}(EXISTS (
+      SELECT 1 FROM json_each(CASE WHEN source.type = ? THEN json_extract(source.fields, '$.정의.fields')
+        ELSE json_extract(source.schema, '$.fields') END) WHERE json_extract(value, '$.type') = 'lookup'
+    ))`, [revisionType, ...id ? [id] : [], customDocumentType])
+  return documentLookups(cell, rows.map(parseLookupRow))
+}
+
+export async function readTypedDocuments(cell: CellDatabase, type: string, id?: string, after?: string, limit = 50) {
+  const base = `${latestDocumentsSql(cell)} WHERE latest.type = ?`
+  const rows = await cell.rows(id ? `${base} AND latest.id = ?`
+    : `${base} AND latest.id > ? ORDER BY latest.id LIMIT ?`,
+    [revisionType, type, ...id ? [id] : [after ?? '', String(limit + 1)]])
+  const visible = rows.slice(0, limit).map(parseLookupRow).filter(doc => usableTrade(doc.type, doc.fields, doc.review))
+  const lookups = await documentLookups(cell, visible)
+  const documents = visible.map(({ schema: _schema, ...doc }) => Object.hasOwn(lookups, doc.id)
+    ? { ...doc, lookups: lookups[doc.id] } : doc)
+  if (id) return { document: documents[0] ?? null }
+  return { documents, next: rows.length > limit ? String(rows[limit - 1].id) : null }
 }
 
 function sameDocument(proposed: CloudDocument, stored: CloudDocument) {
@@ -283,7 +350,9 @@ export async function insertDocument(cell: CellDatabase, document: CloudDocument
   }
   const encoded = canonicalFields(document.review ? { ...fields, _kataReview: document.review } : fields)
   const schema = findBuiltinType(type, document.typeVersion)
-  if (!schema) return { id, status: 'rejected', reason: 'Invalid type version' }
+  if (!schema || (schema === lookupInvoiceSchema && !await cellHasInvoiceLookups(cell))) {
+    return { id, status: 'rejected', reason: 'Invalid type version for this cell' }
+  }
   const version = schema.type_version
   const drafts = cell.table('drafts')
   const values = [id, type, String(version), encoded, created_at, updated_at]

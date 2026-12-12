@@ -1,3 +1,4 @@
+import { canExchangeDocument } from '../core/document-exchange'
 import { useId, useRef, useState, type FormEvent } from 'react'
 import type { DocumentRecord } from '../core/store'
 import { Button } from './ui/button'
@@ -147,8 +148,7 @@ export function DocumentExchangePanel({ accountId, documents, onConfirmed }: {
             setSealed(undefined)
           }}>
             <option value="">선택</option>
-            {documents.filter(item => item.typeVersion === 2 && !!item.review && !item.pendingRevision &&
-              ['견적서', '청구서'].includes(item.type) && !['작성중', '취소'].includes(String(item.fields.상태)))
+            {documents.filter(canExchangeDocument)
               .map(item => <option key={item.id} value={item.id}>{String(item.fields.건명)} · {item.type}</option>)}
           </select></label>
           <label>상대가 발급한 초대 코드 <input name="code" spellCheck={false} required onChange={() => setPreview(undefined)} /></label>

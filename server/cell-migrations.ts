@@ -1,4 +1,5 @@
-import { builtinTypes } from '../src/core/builtin-types'
+import { lookupDefinitionError } from '../src/core/lookup'
+import { builtinTypes, lookupInvoiceSchema } from '../src/core/builtin-types'
 import { stable } from '../src/core/trade-review'
 import type { CellDatabase } from './cell-storage'
 
@@ -50,7 +51,7 @@ async function hash(value: string) {
   return Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join('')
 }
 
-export async function initializeCell(cell: CellDatabase) {
+export async function initializeCell(cell: CellDatabase, provision = false) {
   const ledger = cell.table('schema_migrations')
   const types = cell.table('types')
   const ledgerDdl = { sql: `CREATE TABLE IF NOT EXISTS ${ledger} (
@@ -120,6 +121,19 @@ export async function initializeCell(cell: CellDatabase) {
     }
     return { name, version: String(version), data: typeof stored === 'string' ? stored : encoded, encoded, present: existing.has(key) }
   })
+  const lookupSeed = lookupInvoiceSchema
+  const lookupKey = JSON.stringify([lookupSeed.type_name, lookupSeed.type_version])
+  if (existing.has(lookupKey)) {
+    let matches = false
+    try { matches = stable(JSON.parse(String(existing.get(lookupKey)))) === stable(lookupSeed) } catch { /* Invalid definition. */ }
+    if (!matches) hold(cell, 'type-conflict:청구서@3')
+  }
+  if (provision && history.length < 2 && existing.size === 0) {
+    const problem = lookupDefinitionError(lookupSeed.fields)
+    if (problem) throw new Error(problem)
+    catalog.push({ name: lookupSeed.type_name, version: String(lookupSeed.type_version), data: JSON.stringify(lookupSeed),
+      encoded: JSON.stringify(lookupSeed), present: existing.has(lookupKey) })
+  }
   if (history.length >= 2 && catalog.some(row => !row.present)) hold(cell, 'missing-migrated-type')
   if (history.length === 5) return
 

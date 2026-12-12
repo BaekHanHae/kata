@@ -756,3 +756,14 @@ dialog{color:var(--foreground)}.settings-dialog{width:100%;max-width:none;height
 .draft-comparison-scroll { max-inline-size: 100%; overflow: auto; }
 .draft-source-values { width: 100%; }
 .draft-source-values th, .draft-source-values td { padding: .25rem; text-align: start; vertical-align: top; }
+
+.lookup-source {
+  margin-inline-start: .5em;
+  font-weight: 400;
+  color: var(--muted-foreground);
+}
+
+.lookup-missing {
+  color: var(--muted-foreground);
+  font-style: italic;
+}

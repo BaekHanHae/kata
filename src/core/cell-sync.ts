@@ -1,3 +1,4 @@
+import type { LookupValues } from './document-lookups'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { cacheDocuments, confirmRevisions, listBaseDocuments, listDocuments, pendingRevisions, type DocumentRecord } from './store'
 import { canonicalFields, dependencyOrder, localSeedId, syncBatchSize, type CloudDocument, type PushResult } from './sync-documents'
@@ -5,6 +6,7 @@ import { revisionType } from './revision'
 
 type Report = { inserted: number; downloaded: number; conflicts: number; rejected: number }
 type SyncState = {
+  invoiceLookups?: boolean
   exists?: boolean
   count?: number
   busy: boolean
@@ -65,7 +67,14 @@ export function useCellSync(userId: string | undefined, onDocuments: (records: D
           exists = (await call<{ exists: boolean }>('/api/cell/start', {})).exists
         }
         setState(current => ({ ...current, exists }))
-        const pull = async () => (await call<{ documents: CloudDocument[] }>(transfer ? '/api/documents?archive=1' : '/api/documents')).documents.map(toLocal)
+        const pull = async () => {
+          const result = await call<{ documents: CloudDocument[]; invoiceLookups?: boolean }>(
+            transfer ? '/api/documents?archive=1' : '/api/documents')
+          if (!signal.aborted && result.invoiceLookups !== undefined) {
+            setState(current => ({ ...current, invoiceLookups: result.invoiceLookups }))
+          }
+          return result.documents.map(toLocal)
+        }
         const remote = await pull()
         signal.throwIfAborted()
         const downloaded = await cacheDocuments(userId, remote)
@@ -137,4 +146,9 @@ export async function fetchRevisionHistory(id: string, userId: string, signal: A
   const result = await request<{ documents: CloudDocument[] }>(userId, signal, path)
   signal.throwIfAborted()
   await cacheDocuments(userId, result.documents.filter(doc => doc.type === revisionType).map(toLocal))
+}
+
+export async function fetchDocumentLookups(id: string, userId: string, signal: AbortSignal) {
+  return (await request<{ lookups: Record<string, LookupValues> }>(
+    userId, signal, `/api/documents?lookup=${encodeURIComponent(id)}`)).lookups
 }

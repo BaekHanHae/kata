@@ -2,7 +2,7 @@ import { InvalidCellArchiveError } from '../src/core/cell-archive'
 import { syncBatchSize } from '../src/core/sync-documents'
 import { restoreWhileExchangeLocked } from './exchange-session'
 import { createAuth } from './auth'
-import { pullDocuments, pullRevisions, pushDocuments, restoreDocuments } from './cell-documents'
+import { cellHasInvoiceLookups, readDocumentLookups, pullDocuments, pullRevisions, pushDocuments, restoreDocuments } from './cell-documents'
 import { findCell, openCell, initializeCell, startCell, type CellEnv } from './cell-storage'
 
 const maxRequestLength = 3 * 1024 * 1024
@@ -35,6 +35,11 @@ export function cellApi(route: 'status' | 'start' | 'documents') {
       await initializeCell(database)
       if (method === 'GET') {
         const query = new URL(request.url).searchParams
+        const lookup = query.get('lookup')
+        if (lookup !== null) {
+          if (lookup !== '*' && !/^[a-zA-Z0-9_-]{1,128}$/.test(lookup)) return json({ message: 'Invalid document ID' }, 400)
+          return json({ lookups: await readDocumentLookups(database, lookup === '*' ? undefined : lookup) })
+        }
         const history = query.get('history')
         if (history !== null) {
           if (!/^[a-zA-Z0-9_-]{1,128}$/.test(history)) return json({ message: 'Invalid document ID' }, 400)
@@ -45,7 +50,7 @@ export function cellApi(route: 'status' | 'start' | 'documents') {
           const records = new Map([...documents, ...await pullRevisions(database)].map(record => [record.id, record]))
           return json({ documents: [...records.values()] })
         }
-        return json({ documents: await pullDocuments(database) })
+        return json({ documents: await pullDocuments(database), invoiceLookups: await cellHasInvoiceLookups(database) })
       }
 
       if (Number(request.headers.get('Content-Length')) > maxRequestLength) return json({ message: 'Request too large' }, 413)
