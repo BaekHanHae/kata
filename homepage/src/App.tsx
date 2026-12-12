@@ -4,7 +4,7 @@ import { Tabs } from 'radix-ui'
 import { ruleBasedCodec } from '../../src/core/codec'
 import { validate, workOrderSchema, type Candidates } from '../../src/core/validator'
 import { firstExample, secondExample } from '../../src/core/work-order-examples'
-import { cellTables, workflows, faq, fieldLabels, labels, locales, plans, text, type Locale } from './copy'
+import { cellTables, workflows, faq, fieldLabels, labels, locales, plans, roadmap, text, type Locale } from './copy'
 import { articles, docPath, groups, tradeFieldLabels } from './docs'
 import { examples, tradeClient, tradeDocuments, tradeItems, tradeName, tradeSource, tradeTotal } from './showcase'
 import explainerPoster from './assets/explainer-fields.png?url'
@@ -337,6 +337,15 @@ function Landing({ t }: { t: Translator }) {
     </section>
     <section className="section wrap explainer"><h2>{t(labels.local)}</h2><p>{t(labels.localBody)}</p></section>
     <section className="section band"><div className="wrap explainer"><h2>{t(labels.agent)}</h2><p>{t(labels.agentBody)}</p></div></section>
+    <section className="section wrap" aria-labelledby="roadmap-title">
+      <h2 id="roadmap-title">{t(roadmap.title)}</h2>
+      <p>{t(roadmap.body)}</p>
+      <div className="plans">{roadmap.items.map(item => <div className="panel plan" key={t(item.name)}>
+        <h3>{t(item.name)}</h3>
+        <p className="muted small">{t(item.status)}</p>
+        <p>{t(item.body)}</p>
+      </div>)}</div>
+    </section>
     <section className="section wrap">
       <h2>{t(labels.pricing)}</h2>
       <ul className="summary-plans">{plans.map(plan => <li key={t(plan.name)}>{t(plan.name)}</li>)}</ul>

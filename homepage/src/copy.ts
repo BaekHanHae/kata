@@ -155,3 +155,35 @@ export const cellTables = {
     },
   ],
 } as const
+
+export const roadmap = {
+  title: ['Where Kata is heading', '카타의 발전 방향', 'Kataの進む方向'],
+  body: ['Kata is not just a document app. It is a small platform where type definitions themselves are data. One canonical source, and everything else derived from it. The items below are direction, not promises; each starts when real use calls for it.', '카타는 문서 앱이 아니라, 타입 정의 자체가 데이터인 작은 플랫폼을 지향합니다. 정본은 하나, 나머지는 전부 거기서 파생됩니다. 아래는 약속이 아니라 방향이며, 실사용에서 필요해지는 순서대로 착수합니다.', 'Kataは単なる文書アプリではなく、型の定義そのものがデータである小さなプラットフォームを目指します。正本は一つ、他はすべてそこから派生します。以下は約束ではなく方向であり、実際の利用で必要になった順に着手します。'],
+  items: [
+    {
+      name: ['Lookup between documents', '문서 간 룩업', '文書間のルックアップ'],
+      status: ['Implemented', '구현 완료', '実装済み'],
+      body: ['An invoice pulls the client and total from its source estimate. Derived values are computed at read time, never stored as a second copy.', '청구서가 근거 견적의 거래처와 합계를 끌어와 보여줍니다. 파생 값은 조회 시점에 계산하며, 복사본으로 저장하지 않습니다.', '請求書が元の見積書から取引先と合計を引き継いで表示します。派生値は参照時に計算し、複製として保存しません。'],
+    },
+    {
+      name: ['A map of your tables', '테이블 지도', 'テーブルマップ'],
+      status: ['Planned', '예정', '予定'],
+      body: ['A built-in meta type that lists every table in your cell and how they connect. It updates itself when types are created, changed, or retired. The map is for reading; type definitions stay the canonical source.', '셀 안의 모든 테이블과 연결을 한눈에 보는 메타 타입을 기본 탑재할 예정입니다. 타입이 생기고 바뀌고 종료될 때마다 스스로 갱신됩니다. 지도는 보는 곳이고, 정본은 타입 정의입니다.', 'セル内のすべてのテーブルと接続を一覧できるメタ型を標準搭載する予定です。型の作成・変更・終了に合わせて自動で更新されます。マップは閲覧用で、正本は型の定義です。'],
+    },
+    {
+      name: ['Types written by AI, checked by Kata', 'AI가 쓰고 카타가 검사하는 타입', 'AIが書き、Kataが検証する型'],
+      status: ['Planned', '예정', '予定'],
+      body: ['Anyone can ask an AI to design a table. The proposal arrives as a draft, Kata validates it against the spec, and a person confirms it — the same draft-and-confirm pattern as documents.', '누구든 AI에게 테이블 설계를 맡길 수 있게 할 예정입니다. 제안은 초안으로 도착하고, 카타가 규격으로 검증하고, 사람이 확정합니다. 문서와 같은 초안→확정 패턴입니다.', '誰でもAIにテーブルの設計を頼めるようにする予定です。提案は下書きとして届き、Kataが仕様で検証し、人が確定します。文書と同じ下書き→確定のパターンです。'],
+    },
+    {
+      name: ['Duplicate rules as declarations', '중복 기준을 선언으로', '重複基準を宣言で'],
+      status: ['Planned', '예정', '予定'],
+      body: ['Each type will declare what counts as a duplicate, so checking is part of the definition instead of hidden code.', '타입마다 무엇이 중복인지 선언하게 할 예정입니다. 중복 검사가 숨은 코드가 아니라 정의의 일부가 됩니다.', '型ごとに何が重複かを宣言できるようにする予定です。重複チェックが隠れたコードではなく、定義の一部になります。'],
+    },
+    {
+      name: ['Screens on demand, saved as definitions', '필요할 때 그리는 화면, 정의로 저장', '必要なときに描く画面、定義として保存'],
+      status: ['Direction', '방향', '方向性'],
+      body: ['Instead of pre-building every view, an agent draws the screen you need and always returns a saveable type or view definition with it. Save it once and it becomes a fixed view you can reuse or share as a template. Input still goes through validation into the canonical document.', '모든 보기를 미리 만드는 대신, 에이전트가 필요한 화면을 그때그때 그리고 저장 가능한 타입·뷰 정의를 항상 함께 냅니다. 한 번 저장하면 고정 보기가 되어 재사용하거나 템플릿으로 공유할 수 있습니다. 입력은 여전히 검증을 거쳐 정본 문서로 들어갑니다.', 'すべてのビューを事前に作る代わりに、エージェントが必要な画面をその場で描き、保存可能な型・ビュー定義を必ず添えます。一度保存すれば固定ビューになり、再利用やテンプレート共有ができます。入力は検証を経て正本の文書に入ります。'],
+    },
+  ],
+} as const
