@@ -1,0 +1,1243 @@
+{
+  "format": "kata-library-pack",
+  "formatVersion": 1,
+  "id": "pos",
+  "version": "1.0.0",
+  "name": "POS/판매 기록 — 매장·계산대·직원·상품·계산대근무·영수증·영수증명세·결제·현금입출금",
+  "dependencies": [],
+  "types": [
+    {
+      "key": "pos-store",
+      "revision": 1,
+      "name": "매장",
+      "fields": [
+        {
+          "name": "매장코드",
+          "type": "word",
+          "required": true
+        },
+        {
+          "name": "매장명",
+          "type": "word",
+          "required": true
+        },
+        {
+          "name": "주소",
+          "type": "text",
+          "required": false
+        },
+        {
+          "name": "통화",
+          "type": "word",
+          "required": false
+        },
+        {
+          "name": "기본세율퍼센트",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "상태",
+          "type": "status",
+          "required": true,
+          "values": [
+            "영업중",
+            "휴업",
+            "폐점"
+          ]
+        }
+      ],
+      "refTargets": {}
+    },
+    {
+      "key": "pos-register",
+      "revision": 1,
+      "name": "계산대",
+      "fields": [
+        {
+          "name": "계산대코드",
+          "type": "word",
+          "required": true
+        },
+        {
+          "name": "매장",
+          "type": "ref",
+          "required": true
+        },
+        {
+          "name": "매장명표시",
+          "type": "lookup",
+          "required": false,
+          "lookup": {
+            "ref_field": "매장",
+            "target_type": "pos-store",
+            "target_field": "매장명"
+          }
+        },
+        {
+          "name": "기기일련번호",
+          "type": "word",
+          "required": false
+        },
+        {
+          "name": "현금서랍여부",
+          "type": "status",
+          "required": false,
+          "values": [
+            "있음",
+            "없음"
+          ]
+        },
+        {
+          "name": "상태",
+          "type": "status",
+          "required": true,
+          "values": [
+            "사용중",
+            "점검중",
+            "사용종료"
+          ]
+        }
+      ],
+      "refTargets": {
+        "매장": {
+          "scope": "local",
+          "key": "pos-store",
+          "revision": 1
+        }
+      }
+    },
+    {
+      "key": "pos-employee",
+      "revision": 1,
+      "name": "직원",
+      "fields": [
+        {
+          "name": "사원번호",
+          "type": "word",
+          "required": true
+        },
+        {
+          "name": "이름",
+          "type": "word",
+          "required": true
+        },
+        {
+          "name": "소속매장",
+          "type": "ref",
+          "required": false
+        },
+        {
+          "name": "소속매장명표시",
+          "type": "lookup",
+          "required": false,
+          "lookup": {
+            "ref_field": "소속매장",
+            "target_type": "pos-store",
+            "target_field": "매장명"
+          }
+        },
+        {
+          "name": "역할",
+          "type": "status",
+          "required": true,
+          "values": [
+            "계산원",
+            "감독자",
+            "관리자"
+          ]
+        },
+        {
+          "name": "상태",
+          "type": "status",
+          "required": true,
+          "values": [
+            "재직중",
+            "휴직",
+            "퇴사"
+          ]
+        }
+      ],
+      "refTargets": {
+        "소속매장": {
+          "scope": "local",
+          "key": "pos-store",
+          "revision": 1
+        }
+      }
+    },
+    {
+      "key": "pos-product",
+      "revision": 1,
+      "name": "상품",
+      "fields": [
+        {
+          "name": "상품코드",
+          "type": "word",
+          "required": true
+        },
+        {
+          "name": "바코드",
+          "type": "word",
+          "required": false
+        },
+        {
+          "name": "상품명",
+          "type": "word",
+          "required": true
+        },
+        {
+          "name": "분류",
+          "type": "word",
+          "required": false
+        },
+        {
+          "name": "현재판매가격",
+          "type": "number",
+          "required": true
+        },
+        {
+          "name": "세율퍼센트",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "중량판매여부",
+          "type": "status",
+          "required": false,
+          "values": [
+            "개수판매",
+            "중량판매"
+          ]
+        },
+        {
+          "name": "연령제한여부",
+          "type": "status",
+          "required": false,
+          "values": [
+            "제한없음",
+            "연령확인필요"
+          ]
+        },
+        {
+          "name": "상태",
+          "type": "status",
+          "required": true,
+          "values": [
+            "판매중",
+            "판매중지"
+          ]
+        }
+      ],
+      "refTargets": {}
+    },
+    {
+      "key": "pos-shift",
+      "revision": 1,
+      "name": "계산대근무",
+      "fields": [
+        {
+          "name": "계산대",
+          "type": "ref",
+          "required": true
+        },
+        {
+          "name": "계산대코드표시",
+          "type": "lookup",
+          "required": false,
+          "lookup": {
+            "ref_field": "계산대",
+            "target_type": "pos-register",
+            "target_field": "계산대코드"
+          }
+        },
+        {
+          "name": "담당직원",
+          "type": "ref",
+          "required": true
+        },
+        {
+          "name": "담당직원명표시",
+          "type": "lookup",
+          "required": false,
+          "lookup": {
+            "ref_field": "담당직원",
+            "target_type": "pos-employee",
+            "target_field": "이름"
+          }
+        },
+        {
+          "name": "영업일",
+          "type": "date",
+          "required": true
+        },
+        {
+          "name": "개시일시",
+          "type": "date",
+          "required": true
+        },
+        {
+          "name": "개시시재금액",
+          "type": "number",
+          "required": true
+        },
+        {
+          "name": "마감일시",
+          "type": "date",
+          "required": false
+        },
+        {
+          "name": "마감실사금액",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "예상현금금액",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "차이금액",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "상태",
+          "type": "status",
+          "required": true,
+          "values": [
+            "진행중",
+            "일시중지",
+            "마감됨",
+            "대사완료"
+          ]
+        }
+      ],
+      "refTargets": {
+        "계산대": {
+          "scope": "local",
+          "key": "pos-register",
+          "revision": 1
+        },
+        "담당직원": {
+          "scope": "local",
+          "key": "pos-employee",
+          "revision": 1
+        }
+      }
+    },
+    {
+      "key": "pos-receipt",
+      "revision": 1,
+      "name": "영수증",
+      "fields": [
+        {
+          "name": "영수증번호",
+          "type": "word",
+          "required": true
+        },
+        {
+          "name": "매장",
+          "type": "ref",
+          "required": true
+        },
+        {
+          "name": "매장명표시",
+          "type": "lookup",
+          "required": false,
+          "lookup": {
+            "ref_field": "매장",
+            "target_type": "pos-store",
+            "target_field": "매장명"
+          }
+        },
+        {
+          "name": "계산대",
+          "type": "ref",
+          "required": true
+        },
+        {
+          "name": "계산대코드표시",
+          "type": "lookup",
+          "required": false,
+          "lookup": {
+            "ref_field": "계산대",
+            "target_type": "pos-register",
+            "target_field": "계산대코드"
+          }
+        },
+        {
+          "name": "계산대근무",
+          "type": "ref",
+          "required": true
+        },
+        {
+          "name": "영업일표시",
+          "type": "lookup",
+          "required": false,
+          "lookup": {
+            "ref_field": "계산대근무",
+            "target_type": "pos-shift",
+            "target_field": "영업일"
+          }
+        },
+        {
+          "name": "거래종류",
+          "type": "status",
+          "required": true,
+          "values": [
+            "판매",
+            "반품"
+          ]
+        },
+        {
+          "name": "원영수증",
+          "type": "ref",
+          "required": false
+        },
+        {
+          "name": "원영수증번호표시",
+          "type": "lookup",
+          "required": false,
+          "lookup": {
+            "ref_field": "원영수증",
+            "target_type": "pos-receipt",
+            "target_field": "영수증번호"
+          }
+        },
+        {
+          "name": "반품사유",
+          "type": "status",
+          "required": false,
+          "values": [
+            "불량",
+            "크기맞지않음",
+            "단순변심",
+            "중복구매",
+            "가격차이",
+            "회수대상"
+          ]
+        },
+        {
+          "name": "반품승인직원",
+          "type": "ref",
+          "required": false
+        },
+        {
+          "name": "반품승인직원명표시",
+          "type": "lookup",
+          "required": false,
+          "lookup": {
+            "ref_field": "반품승인직원",
+            "target_type": "pos-employee",
+            "target_field": "이름"
+          }
+        },
+        {
+          "name": "영업일",
+          "type": "date",
+          "required": true
+        },
+        {
+          "name": "거래일시",
+          "type": "date",
+          "required": true
+        },
+        {
+          "name": "고객참조",
+          "type": "word",
+          "required": false
+        },
+        {
+          "name": "소계금액",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "거래할인금액",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "세금금액",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "합계금액",
+          "type": "number",
+          "required": true
+        },
+        {
+          "name": "상태",
+          "type": "status",
+          "required": true,
+          "values": [
+            "완료",
+            "보류",
+            "취소됨",
+            "환불됨"
+          ]
+        }
+      ],
+      "refTargets": {
+        "매장": {
+          "scope": "local",
+          "key": "pos-store",
+          "revision": 1
+        },
+        "계산대": {
+          "scope": "local",
+          "key": "pos-register",
+          "revision": 1
+        },
+        "계산대근무": {
+          "scope": "local",
+          "key": "pos-shift",
+          "revision": 1
+        },
+        "원영수증": {
+          "scope": "local",
+          "key": "pos-receipt",
+          "revision": 1
+        },
+        "반품승인직원": {
+          "scope": "local",
+          "key": "pos-employee",
+          "revision": 1
+        }
+      }
+    },
+    {
+      "key": "pos-line",
+      "revision": 1,
+      "name": "영수증명세",
+      "fields": [
+        {
+          "name": "영수증",
+          "type": "ref",
+          "required": true
+        },
+        {
+          "name": "영수증번호표시",
+          "type": "lookup",
+          "required": false,
+          "lookup": {
+            "ref_field": "영수증",
+            "target_type": "pos-receipt",
+            "target_field": "영수증번호"
+          }
+        },
+        {
+          "name": "행번호",
+          "type": "number",
+          "required": true
+        },
+        {
+          "name": "상품",
+          "type": "ref",
+          "required": false
+        },
+        {
+          "name": "상품명표시",
+          "type": "lookup",
+          "required": false,
+          "lookup": {
+            "ref_field": "상품",
+            "target_type": "pos-product",
+            "target_field": "상품명"
+          }
+        },
+        {
+          "name": "상품코드기록",
+          "type": "word",
+          "required": true
+        },
+        {
+          "name": "상품명기록",
+          "type": "word",
+          "required": true
+        },
+        {
+          "name": "수량",
+          "type": "number",
+          "required": true
+        },
+        {
+          "name": "단가",
+          "type": "number",
+          "required": true
+        },
+        {
+          "name": "명세할인금액",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "할인사유",
+          "type": "status",
+          "required": false,
+          "values": [
+            "직원할인",
+            "행사",
+            "파손",
+            "가격맞춤",
+            "관리자재량"
+          ]
+        },
+        {
+          "name": "가격변경승인직원",
+          "type": "ref",
+          "required": false
+        },
+        {
+          "name": "가격변경승인직원명표시",
+          "type": "lookup",
+          "required": false,
+          "lookup": {
+            "ref_field": "가격변경승인직원",
+            "target_type": "pos-employee",
+            "target_field": "이름"
+          }
+        },
+        {
+          "name": "세금금액",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "명세합계금액",
+          "type": "number",
+          "required": true
+        },
+        {
+          "name": "원명세",
+          "type": "ref",
+          "required": false
+        },
+        {
+          "name": "재고복귀여부",
+          "type": "status",
+          "required": false,
+          "values": [
+            "복귀",
+            "복귀안함"
+          ]
+        }
+      ],
+      "refTargets": {
+        "영수증": {
+          "scope": "local",
+          "key": "pos-receipt",
+          "revision": 1
+        },
+        "상품": {
+          "scope": "local",
+          "key": "pos-product",
+          "revision": 1
+        },
+        "가격변경승인직원": {
+          "scope": "local",
+          "key": "pos-employee",
+          "revision": 1
+        },
+        "원명세": {
+          "scope": "local",
+          "key": "pos-line",
+          "revision": 1
+        }
+      }
+    },
+    {
+      "key": "pos-payment",
+      "revision": 1,
+      "name": "결제",
+      "fields": [
+        {
+          "name": "영수증",
+          "type": "ref",
+          "required": true
+        },
+        {
+          "name": "영수증번호표시",
+          "type": "lookup",
+          "required": false,
+          "lookup": {
+            "ref_field": "영수증",
+            "target_type": "pos-receipt",
+            "target_field": "영수증번호"
+          }
+        },
+        {
+          "name": "순서",
+          "type": "number",
+          "required": true
+        },
+        {
+          "name": "결제수단",
+          "type": "status",
+          "required": true,
+          "values": [
+            "현금",
+            "카드",
+            "상품권",
+            "쿠폰",
+            "외상",
+            "모바일지갑"
+          ]
+        },
+        {
+          "name": "결제금액",
+          "type": "number",
+          "required": true
+        },
+        {
+          "name": "받은현금금액",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "거스름돈금액",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "카드종류",
+          "type": "word",
+          "required": false
+        },
+        {
+          "name": "카드끝네자리",
+          "type": "word",
+          "required": false
+        },
+        {
+          "name": "승인번호",
+          "type": "word",
+          "required": false
+        },
+        {
+          "name": "단말거래참조",
+          "type": "word",
+          "required": false
+        },
+        {
+          "name": "결제일시",
+          "type": "date",
+          "required": true
+        },
+        {
+          "name": "상태",
+          "type": "status",
+          "required": true,
+          "values": [
+            "승인",
+            "취소",
+            "환불"
+          ]
+        }
+      ],
+      "refTargets": {
+        "영수증": {
+          "scope": "local",
+          "key": "pos-receipt",
+          "revision": 1
+        }
+      }
+    },
+    {
+      "key": "pos-cash",
+      "revision": 1,
+      "name": "현금입출금",
+      "fields": [
+        {
+          "name": "계산대근무",
+          "type": "ref",
+          "required": true
+        },
+        {
+          "name": "영업일표시",
+          "type": "lookup",
+          "required": false,
+          "lookup": {
+            "ref_field": "계산대근무",
+            "target_type": "pos-shift",
+            "target_field": "영업일"
+          }
+        },
+        {
+          "name": "종류",
+          "type": "status",
+          "required": true,
+          "values": [
+            "개시시재",
+            "입금",
+            "출금",
+            "금고이동",
+            "수금",
+            "소액경비",
+            "마감실사"
+          ]
+        },
+        {
+          "name": "금액",
+          "type": "number",
+          "required": true
+        },
+        {
+          "name": "사유",
+          "type": "text",
+          "required": false
+        },
+        {
+          "name": "처리직원",
+          "type": "ref",
+          "required": true
+        },
+        {
+          "name": "처리직원명표시",
+          "type": "lookup",
+          "required": false,
+          "lookup": {
+            "ref_field": "처리직원",
+            "target_type": "pos-employee",
+            "target_field": "이름"
+          }
+        },
+        {
+          "name": "입회직원",
+          "type": "ref",
+          "required": false
+        },
+        {
+          "name": "입회직원명표시",
+          "type": "lookup",
+          "required": false,
+          "lookup": {
+            "ref_field": "입회직원",
+            "target_type": "pos-employee",
+            "target_field": "이름"
+          }
+        },
+        {
+          "name": "발생일시",
+          "type": "date",
+          "required": true
+        },
+        {
+          "name": "상태",
+          "type": "status",
+          "required": true,
+          "values": [
+            "완료",
+            "취소"
+          ]
+        }
+      ],
+      "refTargets": {
+        "계산대근무": {
+          "scope": "local",
+          "key": "pos-shift",
+          "revision": 1
+        },
+        "처리직원": {
+          "scope": "local",
+          "key": "pos-employee",
+          "revision": 1
+        },
+        "입회직원": {
+          "scope": "local",
+          "key": "pos-employee",
+          "revision": 1
+        }
+      }
+    },
+    {
+      "key": "pos-activity",
+      "revision": 1,
+      "name": "활동기록",
+      "fields": [
+        {
+          "name": "일시",
+          "type": "date",
+          "required": true
+        },
+        {
+          "name": "행위자",
+          "type": "word",
+          "required": true
+        },
+        {
+          "name": "대상문서-매장",
+          "type": "ref",
+          "required": false
+        },
+        {
+          "name": "대상문서-계산대",
+          "type": "ref",
+          "required": false
+        },
+        {
+          "name": "대상문서-직원",
+          "type": "ref",
+          "required": false
+        },
+        {
+          "name": "대상문서-상품",
+          "type": "ref",
+          "required": false
+        },
+        {
+          "name": "대상문서-계산대근무",
+          "type": "ref",
+          "required": false
+        },
+        {
+          "name": "대상문서-영수증",
+          "type": "ref",
+          "required": false
+        },
+        {
+          "name": "대상문서-영수증명세",
+          "type": "ref",
+          "required": false
+        },
+        {
+          "name": "대상문서-결제",
+          "type": "ref",
+          "required": false
+        },
+        {
+          "name": "대상문서-현금입출금",
+          "type": "ref",
+          "required": false
+        },
+        {
+          "name": "행동",
+          "type": "status",
+          "required": true,
+          "values": [
+            "생성",
+            "수정",
+            "상태변경",
+            "확정",
+            "취소",
+            "삭제"
+          ]
+        },
+        {
+          "name": "이전상태",
+          "type": "word",
+          "required": false
+        },
+        {
+          "name": "이후상태",
+          "type": "word",
+          "required": false
+        },
+        {
+          "name": "비고",
+          "type": "text",
+          "required": false
+        }
+      ],
+      "refTargets": {
+        "대상문서-매장": {
+          "scope": "local",
+          "key": "pos-store",
+          "revision": 1
+        },
+        "대상문서-계산대": {
+          "scope": "local",
+          "key": "pos-register",
+          "revision": 1
+        },
+        "대상문서-직원": {
+          "scope": "local",
+          "key": "pos-employee",
+          "revision": 1
+        },
+        "대상문서-상품": {
+          "scope": "local",
+          "key": "pos-product",
+          "revision": 1
+        },
+        "대상문서-계산대근무": {
+          "scope": "local",
+          "key": "pos-shift",
+          "revision": 1
+        },
+        "대상문서-영수증": {
+          "scope": "local",
+          "key": "pos-receipt",
+          "revision": 1
+        },
+        "대상문서-영수증명세": {
+          "scope": "local",
+          "key": "pos-line",
+          "revision": 1
+        },
+        "대상문서-결제": {
+          "scope": "local",
+          "key": "pos-payment",
+          "revision": 1
+        },
+        "대상문서-현금입출금": {
+          "scope": "local",
+          "key": "pos-cash",
+          "revision": 1
+        }
+      }
+    }
+  ],
+  "chains": [],
+  "skins": [],
+  "examples": [
+    {
+      "id": "pos-store",
+      "synthetic": true,
+      "type": {
+        "scope": "local",
+        "key": "pos-store",
+        "revision": 1
+      },
+      "values": {
+        "기본세율퍼센트": 10,
+        "매장명": "샘플매장",
+        "매장코드": "SAMPLE-STORE-001",
+        "상태": "영업중",
+        "주소": "샘플주소",
+        "통화": "JPY"
+      }
+    },
+    {
+      "id": "pos-register",
+      "synthetic": true,
+      "type": {
+        "scope": "local",
+        "key": "pos-register",
+        "revision": 1
+      },
+      "values": {
+        "계산대코드": "SAMPLE-REG-01",
+        "매장": {
+          "example": "pos-store"
+        },
+        "상태": "사용중",
+        "현금서랍여부": "있음"
+      }
+    },
+    {
+      "id": "pos-employee",
+      "synthetic": true,
+      "type": {
+        "scope": "local",
+        "key": "pos-employee",
+        "revision": 1
+      },
+      "values": {
+        "사원번호": "SAMPLE-EMP-001",
+        "상태": "재직중",
+        "소속매장": {
+          "example": "pos-store"
+        },
+        "역할": "계산원",
+        "이름": "샘플계산원"
+      }
+    },
+    {
+      "id": "pos-product",
+      "synthetic": true,
+      "type": {
+        "scope": "local",
+        "key": "pos-product",
+        "revision": 1
+      },
+      "values": {
+        "바코드": "4900000000000",
+        "분류": "샘플분류",
+        "상태": "판매중",
+        "상품명": "샘플상품",
+        "상품코드": "SAMPLE-ITEM-001",
+        "세율퍼센트": 10,
+        "연령제한여부": "제한없음",
+        "중량판매여부": "개수판매",
+        "현재판매가격": 1000
+      }
+    },
+    {
+      "id": "pos-shift",
+      "synthetic": true,
+      "type": {
+        "scope": "local",
+        "key": "pos-shift",
+        "revision": 1
+      },
+      "values": {
+        "개시시재금액": 30000,
+        "개시일시": "2026-01-15",
+        "계산대": {
+          "example": "pos-register"
+        },
+        "담당직원": {
+          "example": "pos-employee"
+        },
+        "상태": "진행중",
+        "영업일": "2026-01-15"
+      }
+    },
+    {
+      "id": "pos-receipt",
+      "synthetic": true,
+      "type": {
+        "scope": "local",
+        "key": "pos-receipt",
+        "revision": 1
+      },
+      "values": {
+        "거래일시": "2026-01-15",
+        "거래종류": "판매",
+        "거래할인금액": 0,
+        "계산대": {
+          "example": "pos-register"
+        },
+        "매장": {
+          "example": "pos-store"
+        },
+        "상태": "완료",
+        "세금금액": 100,
+        "소계금액": 1000,
+        "영수증번호": "SAMPLE-RCPT-0001",
+        "영업일": "2026-01-15",
+        "합계금액": 1100,
+        "계산대근무": {
+          "example": "pos-shift"
+        }
+      }
+    },
+    {
+      "id": "pos-line",
+      "synthetic": true,
+      "type": {
+        "scope": "local",
+        "key": "pos-line",
+        "revision": 1
+      },
+      "values": {
+        "단가": 1000,
+        "명세할인금액": 0,
+        "명세합계금액": 1100,
+        "상품": {
+          "example": "pos-product"
+        },
+        "상품명기록": "샘플상품",
+        "상품코드기록": "SAMPLE-ITEM-001",
+        "세금금액": 100,
+        "수량": 1,
+        "영수증": {
+          "example": "pos-receipt"
+        },
+        "행번호": 1
+      }
+    },
+    {
+      "id": "pos-payment",
+      "synthetic": true,
+      "type": {
+        "scope": "local",
+        "key": "pos-payment",
+        "revision": 1
+      },
+      "values": {
+        "거스름돈금액": 900,
+        "결제금액": 1100,
+        "결제수단": "현금",
+        "결제일시": "2026-01-15",
+        "받은현금금액": 2000,
+        "상태": "승인",
+        "순서": 1,
+        "영수증": {
+          "example": "pos-receipt"
+        }
+      }
+    },
+    {
+      "id": "pos-cash",
+      "synthetic": true,
+      "type": {
+        "scope": "local",
+        "key": "pos-cash",
+        "revision": 1
+      },
+      "values": {
+        "금액": 30000,
+        "발생일시": "2026-01-15",
+        "사유": "샘플 개시 시재",
+        "상태": "완료",
+        "종류": "개시시재",
+        "처리직원": {
+          "example": "pos-employee"
+        },
+        "계산대근무": {
+          "example": "pos-shift"
+        }
+      }
+    }
+  ],
+  "sources": [
+    {
+      "id": "source-1",
+      "kind": "public",
+      "location": {
+        "url": "https://plansmith.io/blog/pos-database-design",
+        "checkedAt": "2026-12-13"
+      },
+      "selector": "PlanSmith, \"POS database design: schema, SQL and ER diagram\""
+    },
+    {
+      "id": "source-2",
+      "kind": "public",
+      "location": {
+        "url": "https://www.drawdb.app/examples/retail-pos.dbml",
+        "checkedAt": "2026-12-13"
+      },
+      "selector": "drawdb, \"Retail Pos\" 예제 스키마"
+    },
+    {
+      "id": "source-3",
+      "kind": "public",
+      "location": {
+        "url": "https://obelaw.com/docs/domains/pos/structural-topology/",
+        "checkedAt": "2026-12-13"
+      },
+      "selector": "Obelaw, \"POS - Structural Topology & Register Modeling\""
+    },
+    {
+      "id": "source-4",
+      "kind": "public",
+      "location": {
+        "url": "https://www.makuistudio.com/apps/pos/stage-03-backend.html",
+        "checkedAt": "2026-12-13"
+      },
+      "selector": "Makui Studio, \"POS Stage 03 — Backend\""
+    }
+  ],
+  "claims": [
+    {
+      "id": "sales",
+      "pointers": [
+        "/types/5",
+        "/types/6",
+        "/types/7"
+      ],
+      "statement": "The POS README cites separate sales, line items and payments as design precedents.",
+      "sourceIds": [
+        "source-1",
+        "source-2",
+        "source-3",
+        "source-4"
+      ],
+      "status": "unverified"
+    }
+  ]
+}

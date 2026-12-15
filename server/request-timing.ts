@@ -14,6 +14,7 @@ const requests = new AsyncLocalStorage<RequestStats>()
 
 export function timingRoute(path: string) {
   const normalized = path.endsWith('/') ? path.slice(0, -1) : path
+  if (normalized === '/api/app/v1' || normalized.startsWith('/api/app/v1/')) return '/api/app/v1/*'
   if (normalized === '/api/auth' || normalized.startsWith('/api/auth/')) return '/api/auth/*'
   return routes.has(normalized) ? normalized : 'other'
 }

@@ -1,6 +1,7 @@
 {
   "version": 1,
   "include": [
+    "/api/app/v1/*",
     "/api/mcp",
     "/api/documents",
     "/api/auth/*",

@@ -1,0 +1,17 @@
+{
+  "appId": "kata-pos-prototype",
+  "name": "KATA POS Prototype",
+  "pack": { "id": "pos", "version": "1.0.0" },
+  "permissions": {
+    "pos-store": ["read"],
+    "pos-register": ["read"],
+    "pos-employee": ["read"],
+    "pos-product": ["read", "update"],
+    "pos-shift": ["read", "create", "update"],
+    "pos-receipt": ["read", "create"],
+    "pos-line": ["read", "create"],
+    "pos-payment": ["read", "create"],
+    "pos-cash": ["read", "create"],
+    "pos-activity": ["read", "create"]
+  }
+}

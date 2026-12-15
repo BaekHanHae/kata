@@ -36,6 +36,13 @@
       "when": 1796383459947,
       "tag": "0004_exchange_owners",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1797301692878,
+      "tag": "0005_token_app_scope",
+      "breakpoints": true
     }
   ]
 }

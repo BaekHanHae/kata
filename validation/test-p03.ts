@@ -1,41 +1,12 @@
 import { profileStep } from './cpu-profile-probe'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { DatabaseSync } from 'node:sqlite'
+import { fixture } from './library-fixture'
 import { test } from 'node:test'
 import sample from '../templates/library/dev-project-kanban.pack.json'
 import { applyCellLibraryPack, previewCellLibraryPack } from '../server/cell-library'
-import { initializeCell, openCell } from '../server/cell-storage'
+import { initializeCell } from '../server/cell-storage'
 import { PackIssue } from '../src/core/library-pack'
-
-function fixture() {
-  const db = new DatabaseSync(':memory:')
-  let writes = 0
-  let stopAfter: number | undefined
-  const cell = openCell({ LOCAL_CELLS_DB: {
-    prepare(sql: string) { return { bind: (...params: string[]) => ({ sql, params }) } as never },
-    async batch(input: unknown[]) {
-      const rows = input as { sql: string; params: string[] }[]
-      if (rows.some(row => !/^SELECT/i.test(row.sql))) writes++
-      db.exec('BEGIN')
-      try {
-        const result = rows.map(({ sql, params }) => {
-          if (/^SELECT/i.test(sql)) return { success: true, results: db.prepare(sql).all(...params) }
-          if (stopAfter !== undefined && stopAfter-- === 0) {
-            stopAfter = undefined
-            throw new Error('fixture interruption')
-          }
-          return { success: true, meta: { changes: Number(db.prepare(sql).run(...params).changes) } }
-        })
-        db.exec('COMMIT')
-        return result
-      } catch (error) { db.exec('ROLLBACK'); throw error }
-    },
-  } }, 'local_' + '4'.repeat(48))
-  const counts = () => ['library_packs', 'documents', 'index_values'].map(table =>
-    db.prepare(`SELECT count(*) AS count FROM ${cell.id}_${table}`).get()?.count)
-  return { db, cell, counts, writes: () => writes, interrupt: () => { stopAfter = 3 } }
-}
 
 const serialize = (pack: unknown = sample) => JSON.stringify(pack)
 const changed = (edit: (pack: typeof sample) => void) => {

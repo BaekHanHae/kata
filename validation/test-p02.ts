@@ -108,7 +108,7 @@ test('blank, original and lazy-table cells converge with zero changed old rows o
       } else assert.deepEqual(after, old)
     }
     assert.deepEqual(snapshot(neighbor), adjacent)
-    assert.deepEqual((await cell.rows(`SELECT version FROM ${cell.table('schema_migrations')} ORDER BY version`)).map(row => row.version), [1, 2, 3, 4, 5])
+    assert.deepEqual((await cell.rows(`SELECT version FROM ${cell.table('schema_migrations')} ORDER BY version`)).map(row => row.version), [1, 2, 3, 4, 5, 6])
     assert.equal((await cell.rows(`SELECT * FROM ${cell.table('types')}`)).length, 9)
     shapes.push(sqlite.prepare("SELECT name, sql FROM sqlite_schema WHERE sql IS NOT NULL AND substr(name,1,?) = ? ORDER BY name")
       .all(id.length + 1, id + '_'))
@@ -124,7 +124,7 @@ test('interrupted catalog batch rolls back and resumes after physical checkpoint
   assert.equal((await cell.rows(`SELECT * FROM ${cell.table('types')}`)).length, 0)
   assert.deepEqual((await cell.rows(`SELECT version FROM ${cell.table('schema_migrations')}`)).map(row => row.version), [1])
   await initializeCell(cell)
-  assert.deepEqual((await cell.rows(`SELECT version FROM ${cell.table('schema_migrations')} ORDER BY version`)).map(row => row.version), [1, 2, 3, 4, 5])
+  assert.deepEqual((await cell.rows(`SELECT version FROM ${cell.table('schema_migrations')} ORDER BY version`)).map(row => row.version), [1, 2, 3, 4, 5, 6])
   sqlite.close()
 })
 

@@ -26,7 +26,7 @@ function parseRow(row: Record<string, unknown>): CloudDocument {
   }
 }
 
-function indexDocuments(cell: CellDatabase, id?: string) {
+export function indexDocuments(cell: CellDatabase, id?: string) {
   const index = cell.table('index_values')
   const docs = cell.table('documents')
   const types = cell.table('types')
@@ -48,9 +48,9 @@ function indexDocuments(cell: CellDatabase, id?: string) {
   }
 }
 
-export async function pullDocuments(cell: CellDatabase) {
-  const [, result] = await cell.batch([
-    indexDocuments(cell),
+export async function pullDocuments(cell: CellDatabase, refreshIndex = true) {
+  const results = await cell.batch([
+    ...(refreshIndex ? [indexDocuments(cell)] : []),
     { sql: `SELECT ${columns} FROM ${cell.table('documents')}
       WHERE type <> ? OR id IN (
         SELECT id FROM (
@@ -60,7 +60,7 @@ export async function pullDocuments(cell: CellDatabase) {
         ) WHERE position = 1
       ) ORDER BY created_at DESC, id DESC`, params: [revisionType, revisionType] },
   ])
-  return (result.results ?? []).map(parseRow)
+  return (results.at(-1)!.results ?? []).map(parseRow)
 }
 
 export async function pullRevisions(cell: CellDatabase, id?: string) {

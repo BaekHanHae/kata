@@ -1,3 +1,4 @@
+import { posAppId } from '../core/app-scope'
 import { isLossless } from '../core/codec-contract'
 import type { CodecDraftReview } from '../core/codec-review'
 import { tradeValues } from '../core/trade-review'
@@ -12,6 +13,7 @@ import { Button } from './ui/button'
 
 const labels = {
   en: {
+    scope: 'Token scope', general: 'General cell token', pos: 'POS app token',
     tokens: 'Cell tokens', tokenName: 'Token name', issue: 'Create token', revoke: 'Revoke token', revoked: 'Revoked',
     oneTime: 'Copy this token now. It is shown only once.', copy: 'Copy token', hide: 'Hide token', copied: 'Token copied.',
     lastUsed: 'Last used', never: 'Never', inbox: 'Draft inbox', refresh: 'Refresh drafts', close: 'Close',
@@ -19,6 +21,7 @@ const labels = {
     failed: 'Could not complete the request.',
   },
   ko: {
+    scope: '토큰 범위', general: '일반 셀 토큰', pos: 'POS 앱 토큰',
     tokens: '셀 토큰', tokenName: '토큰 이름', issue: '토큰 발급', revoke: '토큰 폐기', revoked: '폐기됨',
     oneTime: '토큰은 한 번만 표시됩니다. 지금 복사하세요.', copy: '토큰 복사', hide: '토큰 숨기기', copied: '토큰을 복사했습니다.',
     lastUsed: '마지막 사용', never: '사용한 적 없음', inbox: '초안함', refresh: '초안 새로고침', close: '닫기',
@@ -26,6 +29,7 @@ const labels = {
     failed: '요청을 완료하지 못했습니다.',
   },
   ja: {
+    scope: 'トークンの範囲', general: '通常のセルトークン', pos: 'POSアプリ用トークン',
     tokens: 'セルトークン', tokenName: 'トークン名', issue: 'トークンを発行', revoke: 'トークンを失効', revoked: '失効済み',
     oneTime: 'トークンは一度だけ表示されます。今すぐコピーしてください。', copy: 'トークンをコピー', hide: 'トークンを隠す', copied: 'トークンをコピーしました。',
     lastUsed: '最終利用', never: '未使用', inbox: '下書き一覧', refresh: '下書きを更新', close: '閉じる',
@@ -35,7 +39,7 @@ const labels = {
 }
 
 type Locale = keyof typeof labels
-type Token = { id: string; name: string; fingerprint: string; lastUsedAt: string | null; revokedAt: string | null }
+type Token = { appId: string | null; id: string; name: string; fingerprint: string; lastUsedAt: string | null; revokedAt: string | null }
 const reason = (error: unknown) => error instanceof Error ? error.message : ''
 
 export function CellTokens({ accountId, locale }: { accountId: string; locale: Locale }) {
@@ -54,12 +58,14 @@ export function CellTokens({ accountId, locale }: { accountId: string; locale: L
   async function issue(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = event.currentTarget
-    const name = new FormData(form).get('name')
+    const data = new FormData(form)
+    const name = data.get('name')
+    const appId = data.get('appId') || undefined
     setError('')
     setCopied(false)
     setBusy(true)
     try {
-      const { token } = await manageCell<{ token: string }>(accountId, 'tokens', 'POST', { name })
+      const { token } = await manageCell<{ token: string }>(accountId, 'tokens', 'POST', { name, appId })
       setNewToken(token)
       form.reset()
       await refresh()
@@ -83,6 +89,11 @@ export function CellTokens({ accountId, locale }: { accountId: string; locale: L
   return <section className="account-settings cell-tokens" aria-labelledby={id}>
     <h3 id={id}>{t.tokens}</h3>
     <form className="account-form" onSubmit={issue}>
+      <label htmlFor={id + '-scope'}>{t.scope}</label>
+      <select id={id + '-scope'} name="appId" disabled={busy}>
+        <option value="">{t.general}</option>
+        <option value={posAppId}>{t.pos}</option>
+      </select>
       <label htmlFor={id + '-name'}>{t.tokenName}</label>
       <input id={id + '-name'} name="name" maxLength={80} required />
       <Button type="submit" disabled={busy}>{t.issue}</Button>
@@ -99,7 +110,9 @@ export function CellTokens({ accountId, locale }: { accountId: string; locale: L
       {copied && <p role="status">{t.copied}</p>}
     </div>}
     <ul className="session-list">{tokens.map(token => <li key={token.id}>
-      <strong>{token.name}</strong><code>{token.fingerprint}</code>
+      <strong>{token.name}</strong>
+      <span>{token.appId === posAppId ? t.pos : token.appId ?? t.general}</span>
+      <code>{token.fingerprint}</code>
       <span>{t.lastUsed} {token.lastUsedAt ? new Date(token.lastUsedAt).toLocaleString(locale) : t.never}</span>
       {token.revokedAt ? <span>{t.revoked}</span> : <Button type="button" variant="outline" disabled={busy}
         onClick={() => revoke(token.id)}>{t.revoke}</Button>}
