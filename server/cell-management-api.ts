@@ -6,7 +6,8 @@ import { createAuth } from './auth'
 import { isRecord } from './cell-documents'
 import { confirmCodecRevision, confirmDraft, discardDraft, listDrafts, listImportFailures } from './cell-drafts'
 import { findCell, openCell, initializeCell, type CellEnv } from './cell-storage'
-import { posAppId, createCellToken, listCellTokens, revokeCellToken } from './cell-tokens'
+import { apps } from '../src/core/app-scope'
+import { createCellToken, listCellTokens, revokeCellToken } from './cell-tokens'
 
 const reply = (body: unknown, status = 200) =>
   Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } })
@@ -85,7 +86,7 @@ export function cellManagementApi(resource: 'tokens' | 'drafts' | 'plugins' | 'p
           if (!name || [...name].length > 80 || /[\u0000-\u001f\u007f]/.test(name)) {
             return reply({ message: 'Enter a token name of 1–80 characters' }, 400)
           }
-          if (data.appId !== undefined && data.appId !== posAppId) return reply({ message: 'Unknown app' }, 400)
+          if (data.appId !== undefined && (typeof data.appId !== 'string' || !apps.has(data.appId))) return reply({ message: 'Unknown app' }, 400)
           return reply({ token: await createCellToken(env, userId, name, data.appId) }, 201)
         }
       }

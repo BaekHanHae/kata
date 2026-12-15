@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { fixture } from '../validation/library-fixture'
 import { serveApp } from '../server/app-api'
-import { createCellToken, posAppId } from '../server/cell-tokens'
+import { createCellToken } from '../server/cell-tokens'
 import type { CellEnv } from '../server/cell-storage'
 import { previewCellLibraryPack, applyCellLibraryPack } from '../server/cell-library'
 import { pushDocuments } from '../server/cell-documents'
@@ -32,7 +32,7 @@ export async function localApp(seed = true) {
     },
   }
   const env: CellEnv = {LOCAL_CELLS_DB:local, ACCOUNTS_DB:accounts as never}
-  const token = await createCellToken(env,'local','POS',posAppId)
+  const token = await createCellToken(env,'local','POS','kata-pos-prototype')
   if (seed) {
     const raw = JSON.stringify(pack)
     const preview = await previewCellLibraryPack(cell,raw)

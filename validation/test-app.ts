@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -7,17 +7,23 @@ import { initializeCell } from '../server/cell-storage'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { localApp } from '../scripts/pos-local'
-import { authenticateCellToken, createCellToken, listCellTokens, posAppId, revokeCellToken } from '../server/cell-tokens'
+import { authenticateCellToken, createCellToken, listCellTokens, revokeCellToken } from '../server/cell-tokens'
 import { serveApp } from '../server/app-api'
 import { pullDocuments, pushDocuments, readDocumentLookups } from '../server/cell-documents'
 
+import { appRegistry, apps } from '../src/core/app-scope'
+import { previewCellLibraryPack, applyCellLibraryPack } from '../server/cell-library'
+import kanban from '../templates/library/dev-project-kanban.pack.json'
+import manifests from '../templates/library/apps.json'
+
+const posAppId = 'kata-pos-prototype'
 const path = (type:string) => '/types/pos-'+type+'/documents'
 async function setup(seed=true) {
   const state = await localApp(seed)
-  const call = async (path:string, method='GET', body?:unknown, token=state.token) => {
+  const call = async (path:string, method='GET', body?:unknown, token=state.token, registry=apps) => {
     const request = new Request('http://localhost/api/app/v1'+path,{method,
       headers:token ? {Authorization:'Bearer '+token} : {},body:JSON.stringify(body)})
-    const r = await serveApp({request,env:state.env})
+    const r = await serveApp({request,env:state.env},registry)
     return {status:r.status,data:await r.json()}
   }
   return {...state,call}
@@ -182,10 +188,75 @@ test('account migration preserves old hashes and enforces both scope and credent
 })
 
 test('token settings render both scopes in all supported languages', () => {
-  for (const [locale,general,pos] of [['ko','일반 셀 토큰','POS 앱 토큰'],['en','General cell token','POS app token'],
-    ['ja','通常のセルトークン','POSアプリ用トークン']] as const) {
+  for (const [locale,general] of [['ko','일반 셀 토큰'],['en','General cell token'],
+    ['ja','通常のセルトークン']] as const) {
     const html = renderToStaticMarkup(createElement(CellTokens,{accountId:'local',locale}))
     assert.ok(html.includes('<option value="">'+general+'</option>'))
-    assert.ok(html.includes('<option value="'+posAppId+'">'+pos+'</option>'))
+    for (const app of apps.values()) assert.ok(html.includes('value="'+app.appId+'"'))
   }
+})
+
+test('registry validates every available pack and rejects malformed manifests', () => {
+  const packs = readdirSync('templates/library').filter(name => name.endsWith('.pack.json'))
+    .map(name => JSON.parse(readFileSync('templates/library/'+name,'utf8')))
+  const valid = appRegistry(manifests,packs)
+  assert.ok(valid.has(posAppId))
+  const app = manifests[0]
+  assert.throws(() => appRegistry([app,app]), /duplicate/)
+  for (const appId of ['1app','ab','APP','foo.bar','a'.repeat(65)])
+    assert.throws(() => appRegistry([{...app,appId}]), /appId/)
+  assert.throws(() => appRegistry([{...app,permissions:{unknown:['read']}}],packs), /typeKey/)
+  assert.throws(() => appRegistry([{...app,permissions:{'pos-product':['delete']}}],packs), /action/)
+  assert.throws(() => appRegistry([{...app,pack:{id:'pos',version:'latest'}}]), /pack/)
+})
+
+test('legacy POS hash and app_id authenticate without reissuance, new credentials use generic format', async t => {
+  const {db,env,token,call} = await setup()
+  t.after(() => db.close())
+  assert.ok(/^kata_app_[a-f0-9]{64}$/.test(token))
+  const legacy = 'kata_app_pos_' + crypto.randomUUID().replaceAll('-','').repeat(2)
+  const hash = createHash('sha256').update(legacy).digest('hex')
+  db.prepare("INSERT INTO api_tokens(id,user_id,name,token_hash,created_at,app_id) VALUES ('legacy','local','old',?,0,?)")
+    .run(hash,posAppId)
+  const schema = await call('/schema','GET',undefined,legacy)
+  assert.equal(schema.data.app.appId,posAppId)
+  assert.equal(schema.data.pack.installed,true)
+  assert.equal((await call(path('product'),'GET',undefined,legacy)).data.documents.length,1)
+  assert.equal(await authenticateCellToken(env,'Bearer '+legacy),undefined)
+  db.prepare("UPDATE api_tokens SET app_id='removed-app' WHERE id='legacy'").run()
+  assert.equal((await call('/schema','GET',undefined,legacy)).status,401)
+  await assert.rejects(createCellToken(env,'local','unknown','removed-app'),/Unknown app/)
+})
+
+test('injected app creates and reads its pack only, with scoped schema, replay and revocation', async t => {
+  const {db,cell,env,call} = await setup()
+  t.after(() => db.close())
+  const key = kanban.types[0].key
+  const app = {appId:'test-board',pack:{id:kanban.id,version:kanban.version},permissions:{[key]:['read','create']}}
+  const registry = appRegistry([...manifests,app],[kanban])
+  const token = await createCellToken(env,'local','Board',app.appId,registry)
+  const request = (url:string,method='GET',body?:unknown) => call(url,method,body,token,registry)
+  assert.equal((await call('/schema','GET',undefined,token)).status,401)
+  assert.equal((await request('/schema')).data.pack.status,'missing')
+  const raw = JSON.stringify(kanban)
+  const preview = await previewCellLibraryPack(cell,raw)
+  await applyCellLibraryPack(cell,raw,preview.confirmation,'test')
+  const schema = (await request('/schema')).data
+  assert.deepEqual(schema.app,app)
+  assert.deepEqual(schema.types.map((type:{key:string}) => type.key),[key])
+  const url = '/types/'+key+'/documents'
+  const values = kanban.examples[0].values
+  const body = {idempotencyKey:'board',values}
+  const created = await request(url,'POST',body)
+  assert.equal(created.status,201)
+  assert.deepEqual((await request(url+'/'+created.data.id)).data.values,values)
+  assert.deepEqual(await request(url,'POST',body),created)
+  assert.equal((await request(url+'/'+created.data.id,'PATCH',{})).status,403)
+  assert.equal((await request(path('product'))).status,403)
+  assert.equal((await request(path('receipt'),'POST',body)).status,403)
+  assert.equal((await request('/transactions','POST',{idempotencyKey:'forbidden',
+    operations:[{ref:'receipt',typeKey:'pos-receipt',values:{}}]})).status,403)
+  assert.equal((await call(url)).status,403)
+  const removed = appRegistry([{...app,permissions:{[key]:['read']}}])
+  assert.equal((await call(url,'POST',body,token,removed)).status,403)
 })

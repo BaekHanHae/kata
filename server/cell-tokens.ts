@@ -1,6 +1,6 @@
-import { posAppId } from '../src/core/app-scope'
+import { apps, type AppRegistry } from '../src/core/app-scope'
 import { observedAccountsDb } from './accounts-d1'
-import { and, desc, eq, isNull } from 'drizzle-orm'
+import { and, desc, eq, inArray, isNull } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/d1'
 import { apiTokens } from './accounts-schema'
 import type { CellEnv } from './cell-storage'
@@ -13,15 +13,9 @@ function database(env: CellEnv) {
   return drizzle(observedAccountsDb(env.ACCOUNTS_DB))
 }
 
-// Scope is bound into the hashed credential. Changing the prefix invalidates the hash.
-export { posAppId } from '../src/core/app-scope'
-function newCellToken(appId?: string) {
-  if (appId !== undefined && appId !== posAppId) throw new Error('Unknown app')
-  return (appId ? 'kata_app_pos_' : 'kata_') + hex(crypto.getRandomValues(new Uint8Array(32)))
-}
-
-export async function createCellToken(env: CellEnv, userId: string, name: string, appId?: string) {
-  const token = newCellToken(appId)
+export async function createCellToken(env: CellEnv, userId: string, name: string, appId?: string, registry: AppRegistry = apps) {
+  if (appId !== undefined && !registry.has(appId)) throw new Error('Unknown app')
+  const token = (appId ? 'kata_app_' : 'kata_') + hex(crypto.getRandomValues(new Uint8Array(32)))
   await database(env).insert(apiTokens).values({
     id: crypto.randomUUID(), userId, name, appId: appId ?? null, tokenHash: await hashCellToken(token), createdAt: new Date(),
   })
@@ -43,13 +37,14 @@ export async function revokeCellToken(env: CellEnv, userId: string, id: string) 
   return !!row
 }
 
-export async function authenticateCellToken(env: CellEnv, header: string | null, appId?: string) {
-  if (appId !== undefined && appId !== posAppId) return undefined
-  const token = appId ? header?.match(/^Bearer (kata_app_pos_[a-f0-9]{64})$/i)?.[1] : header?.match(/^Bearer (kata_[a-f0-9]{64})$/i)?.[1]
+// Credential formats separate general and app endpoints. Only the DB selects the app.
+export async function authenticateCellToken(env: CellEnv, header: string | null, registry?: AppRegistry) {
+  const pattern = registry ? /^Bearer (kata_app_(?:pos_)?[a-f0-9]{64})$/i : /^Bearer (kata_[a-f0-9]{64})$/i
+  const token = header?.match(pattern)?.[1]
   if (!token) return undefined
+  const scope = registry ? inArray(apiTokens.appId, [...registry.keys()]) : isNull(apiTokens.appId)
   const [record] = await database(env).update(apiTokens).set({ lastUsedAt: new Date() })
-    .where(and(eq(apiTokens.tokenHash, await hashCellToken(token)), isNull(apiTokens.revokedAt),
-      appId ? eq(apiTokens.appId, appId) : isNull(apiTokens.appId)))
-    .returning({ id: apiTokens.id, userId: apiTokens.userId, name: apiTokens.name })
+    .where(and(eq(apiTokens.tokenHash, await hashCellToken(token)), isNull(apiTokens.revokedAt), scope))
+    .returning({ id: apiTokens.id, userId: apiTokens.userId, name: apiTokens.name, appId: apiTokens.appId })
   return record
 }
