@@ -228,6 +228,25 @@ test('legacy POS hash and app_id authenticate without reissuance, new credential
   await assert.rejects(createCellToken(env,'local','unknown','removed-app'),/Unknown app/)
 })
 
+const productRequest = {
+  idempotencyKey: 'new-product',
+  values: { 상품코드: 'TEST-002', 상품명: '테스트상품', 현재판매가격: 1200, 상태: '판매중' },
+}
+
+test('POS can create and retrieve a product but cannot delete it', async t => {
+  const { db, call } = await setup()
+  t.after(() => db.close())
+  const schema = (await call('/schema')).data
+  assert.deepEqual(schema.permissions['pos-product'], ['read', 'create', 'update'])
+  const created = await call(path('product'), 'POST', productRequest)
+  assert.equal(created.status, 201)
+  assert.equal(created.data.typeKey, 'pos-product')
+  assert.deepEqual(created.data.values, productRequest.values)
+  const item = path('product') + '/' + created.data.id
+  assert.equal((await call(item, 'DELETE')).status, 405)
+  assert.deepEqual(await call(item), { status: 200, data: created.data })
+})
+
 test('injected app creates and reads its pack only, with scoped schema, replay and revocation', async t => {
   const {db,cell,env,call} = await setup()
   t.after(() => db.close())
@@ -253,6 +272,8 @@ test('injected app creates and reads its pack only, with scoped schema, replay a
   assert.deepEqual(await request(url,'POST',body),created)
   assert.equal((await request(url+'/'+created.data.id,'PATCH',{})).status,403)
   assert.equal((await request(path('product'))).status,403)
+  assert.equal((await request(path('product'), 'POST', productRequest)).status, 403)
+  assert.equal((await call(path('product') + '?query=TEST-002')).data.documents.length, 0)
   assert.equal((await request(path('receipt'),'POST',body)).status,403)
   assert.equal((await request('/transactions','POST',{idempotencyKey:'forbidden',
     operations:[{ref:'receipt',typeKey:'pos-receipt',values:{}}]})).status,403)

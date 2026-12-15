@@ -7,7 +7,7 @@
       "pos-store": ["read"],
       "pos-register": ["read"],
       "pos-employee": ["read"],
-      "pos-product": ["read", "update"],
+      "pos-product": ["read", "create", "update"],
       "pos-shift": ["read", "create", "update"],
       "pos-receipt": ["read", "create"],
       "pos-line": ["read", "create"],

@@ -2,6 +2,8 @@
 
 The POS entry is in [apps.json](../templates/library/apps.json). Use pos-store, pos-register, pos-employee, pos-product, **pos-shift**, pos-receipt, **pos-line**, pos-payment, **pos-cash**, pos-activity. No aliases. The pack has no line tax-rate field. Store 세금금액 and the declared snapshot fields only.
 
+The `kata-pos-prototype` manifest grants `read`, `create` and `update` on `pos-product`. Send product values and an idempotency key to `POST /api/app/v1/types/pos-product/documents`. A successful creation returns HTTP 201. Apps without product creation permission receive HTTP 403. Product deletion returns HTTP 405. After deployment, existing active POS tokens inherit the new permission.
+
 Run `npm run pos:api` with Node 22.23.5. The default origin is http://127.0.0.1:8791 (override PORT). Run the printed source command once in the POS server shell. It reads a mode-0600 FIFO in a private temporary directory, removed after the first read. The token never goes into a regular file. It exports KATA_API_URL (origin only) and KATA_APP_TOKEN. Keep both server-side. Stop with Ctrl-C and restart to reset the in-memory SQLite database, examples, token and replay history.
 
 Send Authorization bearer token and JSON to /api/app/v1. All paths below are relative.
